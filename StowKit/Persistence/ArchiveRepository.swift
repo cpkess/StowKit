@@ -49,11 +49,21 @@ import SwiftData
         descriptor.fetchLimit = 1
         return try context.fetch(descriptor).first?.document
     }
-    func insert(_ document: HouseholdDocument) throws {
+    func insert(_ document: HouseholdDocument, recovered: PortableMetadata? = nil) throws {
         // Explicit duplicate handling avoids SwiftData's unique-attribute upsert changing metadata.
         guard try matching(hash: document.contentHash) == nil else { throw ArchiveError.duplicate }
+        let analysis = ArchiveSchemaV4.AnalysisRecord(document.id)
+        if let recovered, recovered.hash == document.contentHash, recovered.hasDetails {
+            var names = Set(try collections().map { $0.name.lowercased() })
+            for name in document.collections.sorted() where names.insert(name.lowercased()).inserted {
+                context.insert(ArchiveSchemaV1.CollectionRecord(LibraryCollection(name: name, symbol: "folder")))
+            }
+            analysis.protectedFields = ["title", "correspondent", "collections", "documentDate", "tags",
+                                        "amount", "documentType", "review", "expiresAt", "dueDate"]
+            if recovered.fields["Summary"] != nil { analysis.protectedFields += ["summary", "entities"] }
+        }
         context.insert(Record(document))
-        context.insert(ArchiveSchemaV4.AnalysisRecord(document.id))
+        context.insert(analysis)
         context.insert(ArchiveSchemaV2.ProcessingJobRecord(documentID: document.id, paused: document.trashedAt != nil))
         markSearchChanged(document.id)
         do { try journalDocument(document); try save() }
@@ -89,8 +99,14 @@ import SwiftData
         catch { context.rollback(); throw error }
         return collection
     }
+    var onDocumentEdits: (([UUID]) -> Void)?
     func save() throws {
-        do { try context.save() }
+        // Observe only committed edits, including bulk changes, rules and cloud merges.
+        let ids = onDocumentEdits == nil ? [] : context.changedModelsArray.compactMap { ($0 as? Record)?.id }
+        do {
+            try context.save()
+            if !ids.isEmpty { onDocumentEdits?(ids) }
+        }
         catch { context.rollback(); throw error }
     }
 }

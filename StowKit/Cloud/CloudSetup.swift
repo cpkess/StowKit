@@ -2,6 +2,7 @@ import Foundation
 import CloudKit
 import AppKit
 import CryptoKit
+import Combine
 
 @MainActor enum CloudSetup {
     static var containerID: String? {
@@ -90,7 +91,47 @@ import CryptoKit
     private static var activeSharingService: NSSharingService?
 }
 
-@MainActor final class StowKitAppDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class StowKitAppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
+    // The processor must start on a login launch even when macOS restores no library window.
+#if STOWKIT_LIVE_VERIFICATION || STOWKIT_ARCHIVE_MAINTENANCE
+    @Published private(set) var library = LibraryStore(root: FileManager.default.temporaryDirectory, processingEnabled: false)
+#else
+    @Published private(set) var library = LibraryStore(
+        root: NSClassFromString("XCTestCase") == nil ? CloudSetup.activeRoot : DocumentStorageManager.defaultRoot
+    )
+#endif
+    private var changingArchive = false
+    private var requestedRoot: URL?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+#if !STOWKIT_LIVE_VERIFICATION && !STOWKIT_ARCHIVE_MAINTENANCE
+        guard NSClassFromString("XCTestCase") == nil else { return }
+#if DEBUG
+        guard !OCRDiagnostic.isRequested else { return }
+#endif
+        NotificationCenter.default.addObserver(self, selector: #selector(switchArchive(_:)),
+                                               name: .stowKitSwitchArchive, object: nil)
+        library.beginOpening()
+#endif
+    }
+
+    @objc private func switchArchive(_ notification: Notification) {
+        guard let root = notification.object as? URL else { return }
+        requestedRoot = root
+        guard !changingArchive else { return }
+        changingArchive = true
+        Task {
+            await library.shutdownForSwitch()
+            let next = LibraryStore(root: requestedRoot ?? root)
+            requestedRoot = nil
+            changingArchive = false
+            library = next
+            next.beginOpening()
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     func application(_ application: NSApplication, userDidAcceptCloudKitShareWith metadata: CKShare.Metadata) {
         Task {
             do {

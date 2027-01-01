@@ -50,7 +50,7 @@ extension ArchiveRepository {
                 let protected = Set(analysis?.protectedFields ?? UnderstandingPolicy.fields)
                 var changed = false
                 if document.title == raw, derived.title != raw, !protected.contains("title") { document.title = derived.title; changed = true }
-                if document.documentDate == document.importedAt, let date = derived.date { document.documentDate = date; changed = true }
+                if document.documentDate == document.importedAt, !protected.contains("documentDate"), let date = derived.date { document.documentDate = date; changed = true }
                 if changed {
                     record.updateMetadata(from: document)
                     markSearchChanged(document.id)
@@ -113,15 +113,25 @@ extension ArchiveRepository {
         descriptor.fetchLimit = 1
         return try context.fetch(descriptor).first
     }
+    func canAutoFile(_ id: UUID) throws -> Bool {
+        let scanned = (try processingJob(id)?.ocrPages ?? 0) > 0
+        let readByModel = try modelReadPages()[id.uuidString]?.isEmpty == false
+        let text = scanned && !readByModel ? try pageText(id, limit: FilingRuleInput.textLimit) : ""
+        return UnderstandingPolicy.canFileAutomatically(text: text, readByModel: readByModel, scanned: scanned)
+    }
+
     func finishAnalysis(_ id: UUID, revision: Int, result: DocumentUnderstanding) throws {
         guard let job = try analysis(id), job.revision == revision, job.state == "analyzing", var document = try document(id), document.trashedAt == nil else { return }
         let before = document, protected = Set(job.protectedFields)
-        let text = try pageText(id, limit: FilingRuleInput.textLimit)
-        document = UnderstandingPolicy.merge(result, into: document, protected: protected,
-            trustworthyText: UnderstandingPolicy.canFileAutomatically(text: text, readByModel: wasReadByModel(id),
-                                                                       scanned: (try processingJob(id)?.ocrPages ?? 0) > 0))
+        let trustworthy = try canAutoFile(id)
+        document = UnderstandingPolicy.merge(result, into: document, protected: protected, trustworthyText: trustworthy)
         var result = result
-        (document, result.rules) = try applyFilingRules(to: document, before: before, protected: protected)
+        if trustworthy {
+            (document, result.rules) = try applyFilingRules(to: document, before: before, protected: protected)
+        } else {
+            result.confidence = min(result.confidence, UnderstandingPolicy.reviewCeiling)
+            result.note = "Check the original scan before accepting suggestions. " + result.note
+        }
         document.modifiedAt = Date()
         let descriptor = FetchDescriptor<Record>(predicate: #Predicate { $0.id == id })
         guard let record = try context.fetch(descriptor).first else { throw ArchiveError.missingRecord }
@@ -134,6 +144,6 @@ extension ArchiveRepository {
     }
     func acceptAnalysis(_ id: UUID) throws {
         guard let result = try analysis(id)?.snapshot.result else { return }
-        try acceptSuggestion(id, collection: result.collection)
+        try acceptSuggestion(id, collection: result.collection, replaceEdits: true)
     }
 }

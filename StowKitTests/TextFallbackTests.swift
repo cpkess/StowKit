@@ -88,6 +88,8 @@ final class TextFallbackTests: XCTestCase {
         understanding.collection = "Insurance"
         understanding.tags = ["insurance"]
         understanding.confidence = 0.95
+        understanding.amount = "$4,250.00"
+        understanding.dueOn = "2027-01-31"
         var document = HouseholdDocument(id: UUID(), archiveID: UUID(), title: "H. Kessler - Birth Certificate",
             originalFilename: "scan.pdf", documentDate: Date(), importedAt: Date(), modifiedAt: Date(),
             contentType: "com.adobe.pdf", contentHash: "hash", fileSize: 1, relativePath: "Originals/AA/\(UUID()).pdf")
@@ -96,6 +98,8 @@ final class TextFallbackTests: XCTestCase {
         XCTAssertTrue(held.collections.isEmpty, "it must not be filed into Insurance")
         XCTAssertEqual(held.title, "H. Kessler - Birth Certificate", "and must not be retitled")
         XCTAssertTrue(held.needsReview)
+        XCTAssertEqual(held.amount, "")
+        XCTAssertNil(held.dueDate)
         let trusted = UnderstandingPolicy.merge(understanding, into: document, protected: [], trustworthyText: true)
         XCTAssertEqual(trusted.collections, ["Insurance"], "trustworthy text still files as before")
     }
@@ -104,6 +108,9 @@ final class TextFallbackTests: XCTestCase {
         XCTAssertEqual(AppleImageTextReader.cleaned("NOTHING"), "")
         XCTAssertEqual(AppleImageTextReader.cleaned("  nothing \n"), "")
         XCTAssertEqual(AppleImageTextReader.cleaned(" Certificate of Live Birth "), "Certificate of Live Birth")
+        XCTAssertFalse(OCRService.reads("Nothing.", betterThan: ""))
+        XCTAssertFalse(OCRService.reads("\u{FFFD}\u{FFFD} @@@ ***", betterThan: ""))
+        XCTAssertTrue(OCRService.reads("Certificate of Live Birth", betterThan: ""))
     }
 
     /// A page method this version has never heard of must not stall text sync.
@@ -111,7 +118,20 @@ final class TextFallbackTests: XCTestCase {
         let page = try JSONDecoder().decode(CloudTextPage.self,
             from: Data(#"{"index":0,"text":"hello","method":"handwriting"}"#.utf8))
         XCTAssertEqual(page.method, .ocr)
+        XCTAssertNil(page.readByModel)
         XCTAssertEqual(try JSONDecoder().decode(ExtractionMethod.self, from: Data("\"embedded\"".utf8)), .embedded)
+    }
+
+    func testOlderMacCanStillDecodeAPageMarkedAsReadByModel() throws {
+        struct LegacyPage: Decodable {
+            let index: Int
+            let text: String
+            let method: ExtractionMethod
+        }
+        let marked = CloudTextPage(index: 0, text: "Fictional transcription", method: .ocr, readByModel: true)
+        let data = try JSONEncoder().encode(marked)
+        XCTAssertEqual(try JSONDecoder().decode(LegacyPage.self, from: data).text, marked.text)
+        XCTAssertEqual(try JSONDecoder().decode(CloudTextPage.self, from: data).readByModel, true)
     }
 
     private actor StubReader: ImageTextReading {

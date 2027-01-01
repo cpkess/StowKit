@@ -152,12 +152,12 @@ extension ArchiveRepository {
                 let data = try JSONEncoder().encode(sent.metadata)
                 if let baseline = try serverBaseline(sent.metadata.recordKey) { baseline.payload = data }
                 else { context.insert(Baseline(key: sent.metadata.recordKey, payload: data)) }
+                try tombstoneAccepted(sent.metadata)
                 try acknowledgeSyncOperations([sent.id])
-                tombstoneAccepted(sent.metadata)
             } else if let conflict = result.conflict, conflict.metadata.isTombstone {
                 // Already deleted in iCloud, possibly by our own save whose response was lost.
                 try applyIncomingTombstone(conflict.metadata)
-                tombstoneAccepted(conflict.metadata)
+                try tombstoneAccepted(conflict.metadata)
                 try save()
             } else if let conflict = result.conflict, sent.metadata.isTombstone {
                 // Someone edited it concurrently. Keep the newer change tag and resend: delete wins,

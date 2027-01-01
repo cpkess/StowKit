@@ -12,6 +12,8 @@ struct ImportReceipt: Codable, Sendable {
     let fileSize: Int64
     let importedAt: Date
     let relativePath: String
+    var metadata: PortableMetadata?
+    var sourceHash: String?
 
     func document(archiveID: UUID) -> HouseholdDocument {
         let derived = FilenameMetadata(filename: originalFilename)
@@ -194,7 +196,9 @@ actor DocumentStorageManager {
             var coordinationError: NSError?
             NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) { coordinated in
                 result = Result {
-                    let before = try coordinated.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
+                    var snapshot = coordinated
+                    snapshot.removeAllCachedResourceValues()
+                    let before = try snapshot.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
                     guard before.isRegularFile == true, (before.fileSize ?? 0) > 0 else { throw ArchiveError.invalidDocument }
                     let digest = try copyAndHash(from: coordinated, to: destination)
                     var refreshed = coordinated
@@ -204,10 +208,24 @@ actor DocumentStorageManager {
                           before.fileSize == after.fileSize, before.contentModificationDate == after.contentModificationDate else {
                         throw ArchiveError.changedSource
                     }
+                    // Only our precisely reversible packet is normalized. Reimporting an
+                    // arbitrary edited file must never collapse it onto a claimed digest.
+                    var metadata: PortableMetadata?
+                    var content = digest
+                    if let bytes = EmbeddedMetadata.load(destination), let recovered = EmbeddedMetadata.recover(bytes) {
+                        try recovered.original.write(to: destination, options: .atomic)
+                        metadata = recovered.metadata
+                        content = (recovered.metadata.hash, Int64(recovered.original.count))
+                    } else {
+                        let companion = source.appendingPathExtension("xmp")
+                        if let (_, packet) = try? PortableMetadata.readSidecar(companion), packet.hash == digest.hash {
+                            metadata = packet
+                        }
+                    }
                     let actualType = try validate(destination, expectedType: type)
                     return ImportReceipt(id: id, originalFilename: source.lastPathComponent,
-                        contentType: actualType, contentHash: digest.hash, fileSize: digest.size, importedAt: Date(),
-                        relativePath: "Originals/\(id.uuidString.prefix(2))/\(id.uuidString).\(ext)")
+                        contentType: actualType, contentHash: content.hash, fileSize: content.size, importedAt: Date(),
+                        relativePath: "Originals/\(id.uuidString.prefix(2))/\(id.uuidString).\(ext)", metadata: metadata, sourceHash: digest.hash)
                 }
             }
             if let coordinationError { throw coordinationError }
@@ -255,8 +273,10 @@ actor DocumentStorageManager {
             guard try hash(destination) == receipt.contentHash else { throw ArchiveError.recoveryMismatch }
             return // Recovery after rename, before metadata save.
         }
-        let staged = stagedOriginal(receipt)
-        guard try hash(staged) == receipt.contentHash else { throw ArchiveError.recoveryMismatch }
+        try install(stagedOriginal(receipt), at: destination, expectedHash: receipt.contentHash)
+    }
+    private func install(_ staged: URL, at destination: URL, expectedHash: String) throws {
+        guard try hash(staged) == expectedHash else { throw ArchiveError.recoveryMismatch }
         try files.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try files.moveItem(at: staged, to: destination) // Atomic rename on the same volume.
         try files.setAttributes([.posixPermissions: 0o400], ofItemAtPath: destination.path)
@@ -265,14 +285,29 @@ actor DocumentStorageManager {
         let directory = stagingURL(receipt.id)
         if files.fileExists(atPath: directory.path) { try files.removeItem(at: directory) }
     }
-    func discardDuplicate(_ receipt: ImportReceipt, existing: HouseholdDocument) throws {
+    func discardRejectedImport(_ receipt: ImportReceipt) throws {
+        let promoted = try originalURL(for: receipt.relativePath)
+        if files.fileExists(atPath: promoted.path) {
+            guard try hash(promoted) == receipt.contentHash else { throw ArchiveError.recoveryMismatch }
+            try files.removeItem(at: promoted)
+        }
+        try finish(receipt)
+    }
+    func discardDuplicate(_ receipt: ImportReceipt, existing: HouseholdDocument, restoreVerifiedCopy: Bool) throws {
         let original = try originalURL(for: existing.relativePath)
+        let redundant = try originalURL(for: receipt.relativePath)
+        guard receipt.contentHash == existing.contentHash, receipt.fileSize == existing.fileSize else {
+            throw ArchiveError.recoveryMismatch
+        }
+        if restoreVerifiedCopy && !files.fileExists(atPath: original.path) {
+            // Even offline the owner's verified upload can be made local from identical bytes.
+            // Another importer may have won after this receipt was already promoted.
+            let source = files.fileExists(atPath: redundant.path) ? redundant : stagedOriginal(receipt)
+            try install(source, at: original, expectedHash: existing.contentHash)
+        }
         // Never discard the imported copy if the existing archive copy cannot be verified.
         guard try hash(original) == existing.contentHash else { throw ArchiveError.recoveryMismatch }
-        if receipt.relativePath != existing.relativePath {
-            let redundant = try originalURL(for: receipt.relativePath)
-            if files.fileExists(atPath: redundant.path) { try files.removeItem(at: redundant) }
-        }
+        if redundant != original, files.fileExists(atPath: redundant.path) { try files.removeItem(at: redundant) }
         try finish(receipt)
     }
     func hash(_ url: URL) throws -> String {
@@ -283,6 +318,19 @@ actor DocumentStorageManager {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
     private func copyAndHash(from source: URL, to destination: URL) throws -> (hash: String, size: Int64) {
+        // Prefer a copy-on-write clone on the same volume. Editing the processed
+        // file must never alter the archive. Cross-volume imports still stream.
+        let cloned = source.withUnsafeFileSystemRepresentation { src in
+            destination.withUnsafeFileSystemRepresentation { dst in
+                guard let src, let dst else { return false }
+                return clonefile(src, dst, UInt32(CLONE_NOFOLLOW | CLONE_NOOWNERCOPY)) == 0
+            }
+        }
+        if cloned {
+            let stamp = try InboxFiles.Stamp(destination)
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination.path)
+            return (try hash(destination), Int64(stamp.size))
+        }
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         guard files.createFile(atPath: destination.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {

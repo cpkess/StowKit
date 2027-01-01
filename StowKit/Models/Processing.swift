@@ -28,7 +28,6 @@ struct ExtractedPage: Sendable, Equatable {
     let text: String
     let method: ExtractionMethod
     /// Read by Apple Intelligence from the page image because text recognition gave nothing usable.
-    /// Kept on this Mac only: the sync format has no field for it, and older Macs reject unknown ones.
     var readByModel = false
 }
 struct ExtractionInput: Sendable {

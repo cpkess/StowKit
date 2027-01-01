@@ -66,6 +66,7 @@ struct SavedView: Codable, Identifiable, Equatable, Sendable {
     var destination: LibraryDestination
     var query: String
     var filter: LibraryFilter
+    var everywhere: Bool? = nil
 }
 
 /// The choices the filter menus offer, most used first.

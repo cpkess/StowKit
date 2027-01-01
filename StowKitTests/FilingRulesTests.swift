@@ -53,6 +53,7 @@ import CryptoKit
         var disabled = rule("novocare"); disabled.enabled = false
         XCTAssertFalse(FilingRules.matches(disabled, input))
         XCTAssertFalse(FilingRules.matches(rule("   "), input))
+        XCTAssertFalse(FilingRules.matches(rule("!?-", .allWords), input))
     }
 
     // MARK: Applying

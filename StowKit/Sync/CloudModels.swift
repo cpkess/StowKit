@@ -69,4 +69,25 @@ struct CloudTextPage: Codable, Sendable {
     let index: Int
     let text: String
     let method: ExtractionMethod
+    /// Optional in the text blob. Older Macs ignore this field and omit it when writing.
+    var readByModel: Bool?
+    /// Different originals can have identical OCR. Give their text independent storage so
+    /// deleting one cannot break the other's download. Older clients ignore this JSON field.
+    var originalHash: String?
+
+    static func encode(_ pages: [Self], for originalHash: String) throws -> Data {
+        var scoped = pages
+        if !scoped.isEmpty { scoped[0].originalHash = originalHash }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(scoped)
+    }
+
+    static func decode(_ data: Data, for originalHash: String) throws -> [Self] {
+        let pages = try JSONDecoder().decode([Self].self, from: data)
+        guard pages.count <= 100_000, pages.enumerated().allSatisfy({
+            $0.offset == $0.element.index && ($0.element.originalHash == nil || $0.element.originalHash == originalHash)
+        }) else { throw SyncRecoveryError.invalidPayload }
+        return pages
+    }
 }

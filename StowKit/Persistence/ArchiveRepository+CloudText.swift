@@ -20,6 +20,8 @@ extension ArchiveRepository {
         guard head.version == 1, head.originalHash.count == 64, head.blobHash.count == 64,
               head.originalHash.allSatisfy({ $0.isHexDigit }), head.blobHash.allSatisfy({ $0.isHexDigit }),
               head.size > 0, head.size <= 64 * 1024 * 1024 else { throw SyncRecoveryError.invalidPayload }
+        // CloudKit can deliver the text head alongside or after its permanent deletion.
+        guard try !hasDeletionMarker(hash: head.originalHash) else { return }
         let hash = head.originalHash, data = try JSONEncoder().encode(head)
         if let row = try context.fetch(FetchDescriptor<TextDownload>(predicate: #Predicate { $0.sourceHash == hash })).first { row.payload = data }
         else { context.insert(TextDownload(hash: hash, payload: data)) }
@@ -49,6 +51,18 @@ extension ArchiveRepository {
             // Never replace text while an explicit local extraction is running or pending upload.
             if let job = try processingJob(id), job.snapshot.state.isActive || job.state == "queued" { return }
             if try context.fetchCount(FetchDescriptor<TextUpload>(predicate: #Predicate { $0.documentID == id })) > 0 { return }
+            // A legacy upload has no provenance. Keep an existing warning for those OCR pages
+            // until a fresh extraction explicitly identifies the reader.
+            let prior = Set(try modelReadPages()[id.uuidString] ?? [])
+            let modelIndexes = pages.filter {
+                $0.method == .ocr && ($0.readByModel ?? prior.contains($0.index))
+            }.map(\.index)
+            try replaceModelReadPages(id, indexes: modelIndexes)
+            if let analysis = try analysis(id), analysis.state == "analyzing" {
+                // A result in flight was generated from the previous page text.
+                analysis.revision += 1
+                analysis.state = document.trashedAt == nil ? "queued" : "paused"
+            }
             for page in try context.fetch(FetchDescriptor<Page>(predicate: #Predicate { $0.documentID == id })) { context.delete(page) }
             for page in pages { context.insert(Page(documentID: id, pageIndex: page.index, page: .init(text: page.text, method: page.method))) }
             let job: Job

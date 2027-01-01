@@ -4,33 +4,35 @@ struct CloudSettingsView: View {
     @Bindable var library: LibraryStore
     @State private var confirmEnable = false
     var body: some View {
-        Section("iCloud") {
+        Section("Archive sync") {
             Label(library.cloudStatus, systemImage: library.cloudHasError ? "icloud.slash" : "icloud")
                 .foregroundStyle(library.cloudHasError ? .orange : .secondary)
             if CloudSetup.containerID == nil {
-                Text("This build is not configured for iCloud. A signed build with an iCloud container is required.")
+                Text("This build stores your archive on this Mac. You can still choose a scan folder in iCloud Drive under Imports.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 if library.cloudEnabled {
                     HStack {
                         Button("Sync Now") { library.syncNow() }
-                        Button("Pause iCloud") { Task { await library.pauseCloud() } }
-                        Button("Household Sharing…") { Task { await library.showHouseholdSharing() } }
+                        if !library.isSharedArchive {
+                            Button("Pause iCloud") { Task { await library.pauseCloud() } }
+                            Button("Household Sharing…") { Task { await library.showHouseholdSharing() } }
+                        }
                     }
                     if library.cloudReadOnly { Text("You have read-only access to this household.").font(.caption) }
                 } else {
-                    if let note = library.archiveNote { Text(note).font(.caption).foregroundStyle(.secondary) }
+                    if let note = library.archiveNote, note != library.cloudStatus { Text(note).font(.caption).foregroundStyle(.secondary) }
                     Button("Keep Archive in iCloud…") { confirmEnable = true }
-                        .disabled(!library.isReady || library.cloudBusy)
+                        .disabled(!library.isReady || library.isLoading || library.cloudBusy)
                 }
             }
-            Text("StowKit keeps one archive in iCloud. Your documents, their details, and their text live there; this Mac keeps copies, reads text, and makes suggestions. Documents stay on this Mac unless you remove a download.")
+            Text("Archive sync shares originals, details and extracted text across your Macs. Deletions sync too. A scan folder in iCloud Drive works independently of archive sync.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .confirmationDialog("Keep your archive in iCloud?", isPresented: $confirmEnable, titleVisibility: .visible) {
-            Button("Upload to iCloud") { Task { await library.connectCloud() } }
+            Button("Enable Archive Sync") { Task { await library.connectCloud() } }
         } message: {
-            Text("This uploads this archive’s originals, details, and extracted text to your iCloud account, and reconnects it if it was there before. Sharing is invitation-only and configured separately.")
+            Text("StowKit will check for an existing archive, then sync originals, details and extracted text. Household sharing requires a separate invitation.")
         }
         if !library.cloudConflicts.isEmpty {
             Section("Changes to Review") {

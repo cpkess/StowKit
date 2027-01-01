@@ -26,7 +26,7 @@ struct SyncStatusButton: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(library.cloudEnabled ? "Your archive is in iCloud" : "Your archive is on this Mac").font(.headline)
             if CloudSetup.containerID == nil {
-                Text("This build of StowKit isn’t signed for iCloud, so the archive stays on this Mac.")
+                Text("This build keeps the archive on this Mac. A scan folder in iCloud Drive still works.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 Label(library.cloudStatus, systemImage: symbol).font(.caption)
@@ -37,12 +37,12 @@ struct SyncStatusButton: View {
                     Button("Sync Now") { library.syncNow() }.disabled(library.cloudBusy)
                 } else if library.archiveNote == nil {
                     Button("Keep Archive in iCloud…") { open = false; library.cloudProposal = true }
-                        .disabled(!library.isReady || library.cloudBusy)
+                        .disabled(!library.isReady || library.isLoading || library.cloudBusy)
                 }
             }
             if library.cloudBusy { ProgressView().controlSize(.small) }
             Divider()
-            SettingsLink { Text("Archive Settings…") }.buttonStyle(.link)
+            SettingsLink { Text("Settings…") }.buttonStyle(.link)
         }.padding(14)
     }
 }

@@ -1,5 +1,69 @@
 # Validation
 
+## StowKit 2.0 Beta 4 (17)
+
+**January 1, 2027** · Apple silicon, macOS 27.0.1, Xcode 27.3. See [release notes](releases/v2.0.0-beta.4.md).
+
+- 237 hosted tests passed with zero failures in 170.2 seconds using a separate app identifier and Share group. Tests covered moving a pair after saved edits, refreshing details in place, paused changes across restart, changed documents and sidecars, renamed files in an old folder, rebuilding missing copies, excluding Trash, repeat runs and a late arrival between preview and apply.
+- A separate sandboxed build used generated iCloud Drive folders. After an initial transient upload error, verified upload and removed the local download. The watcher downloaded the online-only signed PDF. Reprocessing moved the pair from Protected to Home after enabling details for this synthetic fixture. A bulk library edit then moved it from Home to Vehicles automatically. The XMP collection changed, both files uploaded, the old pair was absent and the PDF retained its SHA-256 and verified detached test signature. The generated files and empty folders were removed. This exercise preceded the final sidecar-change and reread checks covered in the suite.
+- A separate SwiftUI render at 580 × 610 showed the proposed Home → Vehicles move alongside an absent document. Corrected singular labels after the full suite, reran the rendering test and inspected the result.
+- Gamergrams LLC signed the production iCloud app and disk image. Apple accepted the app (`ca7b72ef-9b4c-4db3-b502-9c1c5fa0c271`) and DMG (`24647d0a-9fe9-4956-8344-faa3a07250a9`). Verified tickets, Gatekeeper, the mounted app and Share extension, build 17, the Applications link and both binary architectures. DMG SHA-256 `647b8bbce56a07630c21a4815d7d8a1d74ae15e9ce02d690ede752990dc6b8b1`.
+- All data was synthetic. The installed app and real archive were left alone. Testing used one Mac, without a second device, Intel runtime or a fresh live CloudKit sync test.
+
+## StowKit 2.0 Beta 3 (16)
+
+**January 1, 2027** · Apple silicon, macOS 27.0.1, Xcode 27.3. See [release notes](releases/v2.0.0-beta.3.md) and the [metadata format](DOCMETA.md).
+
+- The final Debug suite passed all 232 tests in 106.9 seconds with a separate bundle identifier, Share group and temporary libraries. Ten portable metadata tests cover PDF and image reversibility, deduplication, round trips into a clean archive, collision handling, sidecar integrity, opt-in disclosure, a read-only PDF, archive exclusion and an unsafe destination. The on-device model reported available. The system logged safety warnings during some model tests.
+- An isolated development build downloaded an online-only, generated PDF from iCloud Drive after reopening the folder bookmarks. The watcher filed it in a separate destination under `Protected` with only the format version, document ID and fingerprint in `Fictional Agreement.pdf.xmp`. Both files uploaded. The original and processed PDF matched SHA-256 `ae3a4d3e77b6f1556fce409a6e2bbb210b6fb664746ebc1e66093db6c887b1b8`. OpenSSL verified the detached signature using a temporary self-signed test certificate. This checks document integrity, without assessing signer trust. The test files were removed from Drive.
+- A separate host rendered the connected Imports sections at 620 × 1180. Checked paths, filing preferences, privacy switches and the recovery action. Final changes to staging and archive protections were covered by the automated suite. The live Drive exercise preceded those changes.
+- Verified the Gamergrams Developer ID production iCloud export with Hardened Runtime. Apple accepted the app (`c269ea1d-73dc-4f0e-8674-e75771271332`) and disk image (`942fa1bf-35e3-4010-ab77-4fba83ad4bdc`). Verified both tickets and Gatekeeper acceptance. Mounted the finished image read-only and compared its universal app and Share binaries to the export. Both matched version 2.0.0 (16). Final DMG SHA-256 `4bbc2320da2c32a89191dc0686de1e364bdf0f28e999e5afe7e1c43448511493`.
+- Single-Mac verification with synthetic documents. No second-device transfer, Intel runtime, migration of a real library or new live CloudKit sync test was performed for this build. The installed app and user archive were left in place.
+
+## StowKit 2.0 Beta 2 (15)
+
+**January 1, 2027** · Apple silicon, macOS 27.0.1, Xcode 27.3. See [release notes](releases/v2.0.0-beta.2.md).
+
+- The folder and Share suites passed 21 tests. The full suite passed 222 tests with zero failures in 141.6 seconds using a separate app identifier and Share group. Tests cover the default, a custom folder after reopening, duplicate collisions, safe retry after losing the folder, invalid bookmarks, pause, reset, disconnect, archive separation and unsafe destinations.
+- A sandboxed temporary build received separate `Incoming` and `Filed` folders in iCloud Drive. A transient upload error cleared before eviction. Verified the generated PDF was uploaded, evicted its download and confirmed it was online-only. Reopened both folder bookmarks in a new library instance. The processor downloaded the file, applied the Insurance rule, indexed its text, used the Apple on-device model and moved it directly to `Filed`. The archive and uploaded destination matched the generated bytes. Removed the fixture and empty test folders.
+- A temporary SwiftUI test rendered the connected setup at 580 × 590. Corrected an unavailable system symbol after the full suite, reran the render test, and inspected the final layout. The paths, Choose Folder, Use Default and Open in Finder controls were visible. The live test used folder URLs supplied at launch. The native picker, separate physical devices and cross-volume moves were not exercised.
+- The installed Beta 1 remained running under its original identifier throughout the checks. Removed temporary runnable test bundles after verification.
+- Gamergrams signed the universal app and disk image. Apple accepted the app (`d3f01de7-c3b1-4cdd-81cf-7bac189f8255`) and DMG (`11f177d1-d353-4eae-a489-f7961de9b845`). Verified both tickets and Gatekeeper acceptance on the mounted image. The app and extension matched the exported binaries. The final DMG checksum passed.
+
+## StowKit 2.0 Beta 1 (14)
+
+**December 31, 2026 to January 1, 2027** · Apple silicon, macOS 27.0.1, Xcode 27.3. See [release notes](releases/v2.0.0-beta.1.md).
+
+- Repeated the hosted test command below after the version and verification changes. **217 tests passed, zero failures** in 72.5 seconds.
+- A temporary sandboxed build with separate app identity and library used the actual folder processor with a generated PDF. After upload to iCloud Drive, the local download was evicted. The Mac reported an online-only file, requested its download and imported one document. The saved folder bookmark reopened. The archive and `Processed` copy matched the source SHA-256. Search and the Insurance filing rule passed. Analysis reported the Apple on-device model. Verified upload of the processed copy, then removed the generated file and empty test directories.
+- A separate Gamergrams Developer ID build ran the [private CloudKit check](ICLOUD_SETUP.md#repeatable-private-cloud-smoke-test) against Production. An 8 MiB + 137 byte generated original passed independent hash verification. A second local store searched the text before fetching the original, downloaded identical bytes and sent an edit back through CloudKit. The runner removed its own isolated test zone.
+- **2.0 startup investigation.** During the reported failure window, macOS launched a temporary 2.0 Drive check at 22:48:25 on December 31. The runner waited up to 20 × 150 ms for a folder argument and called `terminate` even when it received none. It exited normally at 22:48:28. This was before the signed DMG was built. Renaming test bundles to `.app.disabled` left two indexed by Spotlight. Archived the generated test bundles, removed the executable copies and verified the stale results disappeared.
+- **Signed DMG launch.** Opened the app twice from the read-only mounted image. Used a temporary library selected via launch arguments with cloud sync paused, automatic updates disabled and saved window state ignored. Confirmed the database path via open file handles. The main window stayed visible until each requested quit (about 67 and 46 seconds). Both exits were normal, with no crash report. macOS protected the empty test library from removal. No personal archive was opened by the beta.
+- **Upgrade sample.** A fixture generator using the v1.6.1 tag created a library containing one fictional PDF with a queued processing job. macOS blocked direct placement in the signed app’s container. A separate Release build from the 2.0 source with a distinct app ID and local storage opened that library, processed the job to completion and retained one document. SQLite reported `ok` on the integrity check. A production upgrade with existing preferences and cloud sync is still unverified.
+- Exported the universal app and Share extension with Production CloudKit via `scripts/build-distribution.sh`. Verified version 2.0.0 (14), both architectures, Hardened Runtime, Developer ID team WZJ4ZPRH72, distribution profile, group and updater configuration. Apple accepted the app (submission `5e1bbef3-fbde-4187-b179-2473161c04d9`) and then the signed DMG (`684532a4-feba-408f-805b-c2853a963e19`). Both tickets validated. The read-only mounted image passed Gatekeeper and signature checks, included the Applications shortcut, and contained app and extension executables identical to the export. Recomputed the SHA-256 after stapling and checked the final file.
+- This was a single-Mac test. A second device, separate Apple Accounts, sleep and login recovery, and the packaged upgrade against an existing library are still outstanding. The beta was neither installed nor published.
+
+## Earlier local automatic import and onboarding checks
+
+**December 31, 2026** · Apple Silicon Mac running macOS 27.0.1, Xcode 27.3 (27C47). Local ad-hoc Debug host. All archives and scanned files used for this work were fixtures. No production archive or live iCloud container was used for acceptance.
+
+```sh
+xcodebuild -project StowKit.xcodeproj -scheme StowKit -configuration Debug \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath /private/tmp/StowKitIntakeReview \
+  -clonedSourcePackagesDirPath build/release-1.6.1/DerivedData/SourcePackages \
+  -disableAutomaticPackageResolution test ONLY_ACTIVE_ARCH=YES
+```
+
+The package path above points to the existing local Sparkle cache. The final run passed **217 tests with zero failures** in 87.5 seconds. An earlier test build compiled for both Apple Silicon and Intel. This run exercised Apple Silicon only.
+
+- A generated text-layer PDF arrived through the real folder loop in an isolated library with no library window. The library stayed on Favorites. The source arrived in `Processed` byte-for-byte, the embedded text was searchable from Overview, a text rule added the Insurance collection and a tag, and the file left review. The host reported `STOWKIT_MODEL_AVAILABILITY: available` and `STOWKIT_FOLDER_PROVIDER: Apple on-device model`. A separate live model test also produced a result for a fictional medical form. macOS logged some declined requests during fallback tests.
+- An initial one-line test PDF failed the automatic filing assertions. It fell below the embedded-text threshold, and the sparse scan stayed in review. The positive fixture now has a second line. The safety thresholds were retained. Separate tests cover sparse recognition, model-read text and fallback behavior.
+- A saved folder reopened during a windowless startup, stayed idle under simulated read-only access, then picked up the waiting file when write access returned. Tests exercised reconnection, archive isolation, pause persistence, duplicates, filename collisions, change during import, failed cleanup, retry and Trash. A simulated cloud transport covered late text, remote duplicates, warnings, deletion markers, conflicts and synchronization. Encoding tests covered different originals with identical OCR and older JSON readers.
+- Temporary SwiftUI renders exercised Overview at 1000 × 650 points and setup at 580 × 590. A separate Debug copy used an isolated application ID and Share group. It opened a blank Overview, presented automatic import setup, reported the system model available, switched to three-pane Inbox, returned via ⇧⌘H, and exposed Imports, iCloud, Rules and Archive in Settings. The preview remained running after the close command and was then quit. Login items and real folder permissions were left unchanged.
+- `git diff --check` passed. No release number, installed build, update feed or production schema changed.
+
+**Outstanding after the local run** · Actual Files-to-iCloud Drive delivery from another device, an evicted iCloud placeholder (subsequently verified above), access to an external folder after login, the connected menu-bar controls, sleep/wake behavior, mixed-version text cleanup, two-account sharing and a real Paperless export. A local relaunch test cannot establish these. See the [review and acceptance plan](PRODUCT_REVIEW.md).
+
 ## Multi-select editing on the owner's archive (1.6.1)
 
 September 23, 2026, owner's Mac, the released 1.6.1 from /Applications, on the real archive.

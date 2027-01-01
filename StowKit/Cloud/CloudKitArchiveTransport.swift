@@ -182,7 +182,7 @@ actor CloudKitArchiveTransport: ArchiveCloudTransport {
         }
     }
     func uploadText(_ document: HouseholdDocument, pages: [CloudTextPage]) async throws {
-        let data = try JSONEncoder().encode(pages)
+        let data = try CloudTextPage.encode(pages, for: document.contentHash)
         guard data.count <= 64 * 1024 * 1024 else { throw CloudArchiveError.largeManifest }
         let head = CloudTextHead(originalHash: document.contentHash, blobHash: Self.digest(data), size: Int64(data.count))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("StowKitText-\(UUID())")
@@ -200,9 +200,7 @@ actor CloudKitArchiveTransport: ArchiveCloudTransport {
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("text")
         try await downloadOriginal(head.blobDocument(archiveID: binding.archiveID), to: file)
-        let pages = try JSONDecoder().decode([CloudTextPage].self, from: Data(contentsOf: file))
-        guard pages.count <= 100_000, pages.enumerated().allSatisfy({ $0.offset == $0.element.index }) else { throw SyncRecoveryError.invalidPayload }
-        return pages
+        return try CloudTextPage.decode(Data(contentsOf: file), for: head.originalHash)
     }
     /// Delete a permanently deleted document's content from iCloud: its original's chunks and
     /// manifest, its text head, and its text blob unless the text was empty. Chunks go before the
@@ -215,9 +213,9 @@ actor CloudKitArchiveTransport: ArchiveCloudTransport {
         let textID = recordID("text:\(hash)")
         if let text = try await existingRecord(textID, keys: ["textHead"]) {
             heads.append(textID)
-            // Identical text makes an identical, shared blob; empty text is the common case, so keep it.
+            // Empty page lists and legacy uploads can share a blob. New non-empty uploads are scoped by original.
             if !keepText, let data = text.encryptedValues["textHead"] as? Data,
-               let head = try? JSONDecoder().decode(CloudTextHead.self, from: data) {
+               let head = try? JSONDecoder().decode(CloudTextHead.self, from: data), head.originalHash == hash {
                 let blob = try await originalRecords(head.blobHash)
                 chunks += blob.chunks; heads += blob.manifest
             }

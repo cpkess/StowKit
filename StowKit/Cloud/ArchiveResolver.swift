@@ -6,9 +6,8 @@ import Foundation
 enum ArchiveResolution: Equatable {
     /// Already bound to its iCloud zone, or the zone exists for this archive: sync it.
     case connect
-    /// No iCloud archive exists yet. An empty archive moves up silently; one holding documents
-    /// asks first, because enabling iCloud uploads everything in it.
-    case upload(ask: Bool)
+    /// No iCloud archive exists yet. Offer sync separately from the Drive intake folder.
+    case upload
     /// This Mac's archive is empty and the account already has one: use that one.
     case join(CloudArchiveBinding)
     /// Stay local and say why. Never a silent merge or a guess between archives.
@@ -32,7 +31,7 @@ enum ArchiveResolver {
         // A disabled binding was turned off by the pre-1.2 archive switch or account-change bug,
         // not by the owner, whose pauses are recorded separately.
         if facts.binding != nil || facts.privateZones.contains(where: { $0.archiveID == facts.localArchiveID }) { return .connect }
-        if facts.privateZones.isEmpty { return .upload(ask: facts.documentCount > 0) }
+        if facts.privateZones.isEmpty { return .upload }
         if facts.documentCount == 0 {
             if facts.privateZones.count == 1, let zone = facts.privateZones.first { return .join(zone) }
             return .stayLocal("Your iCloud account holds \(facts.privateZones.count) StowKit archives, so StowKit can’t tell which to use.")

@@ -114,6 +114,75 @@ import FoundationModels
         XCTAssertTrue(try XCTUnwrap(repository.document(document.id)).needsReview)
         XCTAssertLessThan(try XCTUnwrap(repository.analysis(document.id)?.snapshot.result?.confidence), 0.65)
     }
+    func testAnalysisReadsBeyondEightPagesAndRetainsTheEndingWhenBounded() async throws {
+        let document = try seed()
+        func replacePages(_ count: Int) throws {
+            _ = try repository.retryProcessing(document.id, restart: true)
+            _ = try repository.setPageCount(document.id, count: count)
+            for page in 0..<count {
+                _ = try repository.savePage(document.id, index: page, result: .init(text: "Sheet \(page + 1).", method: .embedded))
+            }
+            _ = try repository.setProcessingState(document.id, .complete)
+        }
+        try replacePages(12)
+        let complete = try await reader.analysisInput(document, collections: [])
+        XCTAssertTrue(complete.text.contains("Sheet 9."))
+        XCTAssertTrue(complete.text.hasSuffix("Sheet 12."))
+        XCTAssertFalse(complete.truncated)
+        try replacePages(40)
+        let partial = try await reader.analysisInput(document, collections: [])
+        XCTAssertTrue(partial.text.hasPrefix("Sheet 1."))
+        XCTAssertTrue(partial.text.hasSuffix("Sheet 40."))
+        XCTAssertFalse(partial.text.contains("Sheet 29."))
+        XCTAssertTrue(partial.truncated)
+    }
+    func testModelInputUsesAvailableContextWithoutSplittingUnicode() async throws {
+        guard #available(macOS 26.0, *) else { throw XCTSkip("Foundation Models requires macOS 26") }
+        let text = "Insurance policy. " + String(repeating: "北e\u{301}🧾", count: 900) + " Total $48.50."
+        let document = try seed(text)
+        let input = try await reader.analysisInput(document, collections: ["Insurance"], byteLimit: 32_768)
+        let full = try await AppleFoundationModelProvider.fit(input, tokenBudget: 12_000) { $0.utf8.count }
+        XCTAssertEqual(full.text, text)
+        XCTAssertFalse(full.truncated)
+        let partial = try await AppleFoundationModelProvider.fit(input, tokenBudget: 550) { $0.utf8.count }
+        XCTAssertTrue(partial.truncated)
+        XCTAssertLessThanOrEqual(partial.text.utf8.count, 550)
+        XCTAssertFalse(partial.text.contains("\u{FFFD}"))
+        XCTAssertTrue(partial.text.hasPrefix("Insurance policy."))
+        XCTAssertTrue(partial.text.hasSuffix(" Total $48.50."))
+        let result = try await RuleBasedProvider().understand(partial)
+        XCTAssertLessThan(result.confidence, UnderstandingPolicy.filingThreshold)
+        XCTAssertTrue(result.note.contains("excerpts"))
+    }
+    func testEmptyTextNeverProducesModelSuggestions() async throws {
+        let document = try seed(" \n\n")
+        await run(provider: LocalIntelligenceProvider())
+        let result = try XCTUnwrap(repository.analysis(document.id)?.snapshot.result)
+        XCTAssertTrue(result.title.isEmpty)
+        XCTAssertTrue(result.note.contains("No readable text"))
+        XCTAssertTrue(try XCTUnwrap(repository.document(document.id)).needsReview)
+    }
+    func testModelTranscriptionCannotTriggerRulesOrAutomaticFacts() async throws {
+        let document = try seed()
+        _ = try repository.retryProcessing(document.id, restart: true)
+        _ = try repository.setPageCount(document.id, count: 1)
+        let text = "Insurance policy. Policy number ABC123. Coverage period for this fictional household. Invoice date: March 15, 2026"
+        _ = try repository.savePage(document.id, index: 0, result: .init(text: text, method: .ocr, readByModel: true))
+        _ = try repository.setProcessingState(document.id, .complete)
+        try repository.saveFilingRules([FilingRule(name: "Insurance rule", terms: "ABC123", collection: "Insurance")])
+        await run()
+        let saved = try XCTUnwrap(repository.document(document.id))
+        XCTAssertTrue(saved.needsReview)
+        XCTAssertEqual(saved.documentDate, document.documentDate)
+        XCTAssertTrue(saved.collections.isEmpty)
+        let result = try XCTUnwrap(repository.analysis(document.id)?.snapshot.result)
+        XCTAssertEqual(result.collection, "Insurance")
+        XCTAssertEqual(result.issuedOn, "2026-03-15")
+        XCTAssertEqual(try repository.applyFilingRulesToAll(), 0)
+        XCTAssertLessThan(result.confidence, UnderstandingPolicy.filingThreshold)
+        try repository.acceptAnalysis(document.id)
+        XCTAssertEqual(try repository.document(document.id)?.documentDate, DocumentFacts.date("2026-03-15"))
+    }
     func testInterruptedAnalysisRecoversAndExplicitApplyPersists() async throws {
         var document = try seed()
         document.title = "Keep my title"
@@ -233,6 +302,9 @@ import FoundationModels
         edited.title = "Scan_2026-04-01"; edited.summary = "touched"   // a manual edit that leaves the title raw
         try repository.update(edited)
         var retitled = try XCTUnwrap(repository.document(owned.id)); retitled.title = "Kept by hand"
+        retitled.documentDate = imported.addingTimeInterval(-86_400)
+        try repository.update(retitled)
+        retitled.documentDate = imported
         try repository.update(retitled)
 
         try repository.refreshAutomaticMetadataOnce()
@@ -243,6 +315,7 @@ import FoundationModels
         XCTAssertFalse(try XCTUnwrap(repository.analysis(raw.id)).protectedFields.contains("title"),
                        "an automatic cleanup must not lock the title against better suggestions")
         XCTAssertEqual(try repository.document(owned.id)?.title, "Kept by hand", "a hand-edited title is never replaced")
+        XCTAssertEqual(try repository.document(owned.id)?.documentDate, imported, "a date deliberately returned to the import date is still protected")
 
         let late = try insert("Late_2026-05-01.pdf", title: "Late_2026-05-01")
         try repository.refreshAutomaticMetadataOnce()

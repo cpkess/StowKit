@@ -17,19 +17,27 @@ enum DocumentFacts {
         guard let proposed = proposed?.trimmingCharacters(in: .whitespaces), date(proposed) != nil, days.contains(proposed) else { return nil }
         return proposed
     }
-    /// An amount is kept only if it has digits and those digits, ignoring thousands separators,
-    /// appear in the text: "$3,972.96" needs "3972.96" there.
+    /// Compare complete numbers, allowing grouped thousands. A substring check would accept
+    /// "$72.96" as a verified amount on a bill for "$3,972.96".
+    private static let number = try? NSRegularExpression(pattern: #"\d+(?:[.,]\d+|[ \u00A0\u202F]\d{3}(?!\d))*"#)
     static func supportedAmount(_ proposed: String?, in text: String) -> String? {
-        guard let proposed = proposed?.trimmingCharacters(in: .whitespaces), proposed.count <= 40 else { return nil }
-        let figure = proposed.filter { $0.isNumber || $0 == "." }
-        guard figure.contains(where: \.isNumber), figure.filter(\.isNumber).count >= 1 else { return nil }
-        let haystack = text.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "")
-        return haystack.contains(figure) ? proposed : nil
+        guard let number, let proposed = proposed?.trimmingCharacters(in: .whitespaces), proposed.count <= 40,
+              proposed.range(of: #"^(?:\p{Sc}|[A-Z]{3})?\s*\d[\d.,\s]*(?:\p{Sc}|[A-Z]{3})?$"#, options: .regularExpression) != nil else { return nil }
+        func normalized(_ value: String) -> String {
+            value.replacingOccurrences(of: #"(?<=\d)[, \u00A0\u202F](?=\d{3}(?!\d))"#, with: "", options: .regularExpression)
+        }
+        let figure = normalized(proposed.trimmingCharacters(in: CharacterSet.decimalDigits.inverted))
+        let source = text as NSString
+        for match in number.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+            if normalized(source.substring(with: match.range)) == figure { return proposed }
+        }
+        return nil
     }
     /// For the built-in rules: a date that directly follows a label such as "Date:" or
     /// "Invoice date", the only place a date reliably is the document's own.
     static func labeledDay(in text: String) -> String? {
-        let labels = #"(?i)\b(statement date|invoice date|issue date|date issued|bill date|date of service|date)\s*[:\-]?\s*"#
+        // A bare "Date" must start a line, or "Due date" becomes the issue date.
+        let labels = #"(?im)(?:\b(?:statement date|invoice date|issue date|date issued|bill date|date of service)|^\h*date)\b\s*[:\-]?\s*"#
         guard let regex = try? NSRegularExpression(pattern: labels),
               let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) else { return nil }
         let source = text as NSString

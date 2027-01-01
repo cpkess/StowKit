@@ -1,9 +1,10 @@
 import SwiftUI
+import AppKit
 
 @main
 struct StowKitApp: App {
     @NSApplicationDelegateAdaptor(StowKitAppDelegate.self) private var appDelegate
-    @State private var library = LibraryStore(root: CloudSetup.activeRoot)
+    private var library: LibraryStore { appDelegate.library }
     @State private var updater = Updater()
     /// The library, unless a Debug build was asked for the OCR probe instead.
     @ViewBuilder private var main: some View {
@@ -27,11 +28,6 @@ struct StowKitApp: App {
 #endif
             }
                 .id(library.storage.root)
-                .onReceive(NotificationCenter.default.publisher(for: .stowKitSwitchArchive)) { notification in
-                    if let root = notification.object as? URL {
-                        Task { await library.shutdownForSwitch(); library = LibraryStore(root: root) }
-                    }
-                }
                 .frame(minWidth: 1000, minHeight: 650)
         }
         .defaultSize(width: 1320, height: 850)
@@ -42,7 +38,7 @@ struct StowKitApp: App {
                 }
             }
             CommandGroup(after: .newItem) {
-                Button("Home") { NotificationCenter.default.post(name: .stowKitHome, object: nil) }
+                Button("Overview") { NotificationCenter.default.post(name: .stowKitHome, object: nil) }
                     .keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("Search Everywhere") {
                     NotificationCenter.default.post(name: .stowKitGlobalSearch, object: nil)
@@ -54,17 +50,30 @@ struct StowKitApp: App {
                 Button("Read Text Again") { library.readTextAgain() }
                     .keyboardShortcut("r", modifiers: [.command, .option])
                     .disabled(!library.isReady || library.selectedIDs.isEmpty)
-                Button("Organize Inbox…") { library.destination = .inbox; library.showOrganizeInbox = true }
-                    .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(!library.isReady || library.inboxCount == 0)
+                Button("Organize Inbox…") { library.showInbox(); library.showOrganizeInbox = true }
+                    .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(!library.canReceiveFiles || library.inboxCount == 0)
                 Button("Import from paperless-ngx…") { library.importPaperless() }
-                    .disabled(!library.isReady || library.paperlessProgress != nil)
+                    .disabled(!library.canReceiveFiles || library.paperlessProgress != nil)
                 Button("Export Archive…") { library.exportArchive() }
                     .keyboardShortcut("e", modifiers: [.command, .shift]).disabled(!library.isReady || library.exportProgress != nil)
                 Button("Sync Now") { library.syncNow() }.disabled(!library.cloudEnabled)
             }
         }
+        MenuBarExtra("StowKit", systemImage: "tray.and.arrow.down",
+                     isInserted: .constant(library.inboxFolderURL != nil)) {
+            IntakeMenu(library: library)
+        }
         Settings {
             TabView {
+                Form {
+                    InboxFolderSettingsView(library: library)
+                    ProcessingOptions()
+                }.formStyle(.grouped)
+                    .tabItem { Label("Imports", systemImage: "tray.and.arrow.down") }
+                Form { CloudSettingsView(library: library) }.formStyle(.grouped)
+                    .tabItem { Label("iCloud", systemImage: "icloud") }
+                FilingRulesView(library: library)
+                    .tabItem { Label("Rules", systemImage: "line.3.horizontal.decrease.circle") }
                 Form {
                     Section("Archive") {
                         Text("Your originals are never changed. Opening one gives you a separate copy to edit.")
@@ -80,14 +89,10 @@ struct StowKitApp: App {
                         Text("Archive location").font(.caption).foregroundStyle(.secondary)
                         Text(library.storage.root.path).font(.caption).textSelection(.enabled)
                     }
-                    InboxFolderSettingsView(library: library)
-                    CloudSettingsView(library: library)
                     UpdateSettingsView(updater: updater)
                 }.formStyle(.grouped)
-                    .tabItem { Label("General", systemImage: "gearshape") }
-                FilingRulesView(library: library)
-                    .tabItem { Label("Rules", systemImage: "line.3.horizontal.decrease.circle") }
-            }.frame(width: 640, height: 720)
+                    .tabItem { Label("Archive", systemImage: "archivebox") }
+            }.id(library.storage.root).frame(width: 620, height: 560)
         }
     }
 }
@@ -96,4 +101,25 @@ extension Notification.Name {
     static let stowKitSearch = Notification.Name("StowKit.search")
     static let stowKitGlobalSearch = Notification.Name("StowKit.globalSearch")
     static let stowKitHome = Notification.Name("StowKit.home")
+}
+
+private struct IntakeMenu: View {
+    @Bindable var library: LibraryStore
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Open StowKit") {
+            openWindow(id: "library")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        if let folder = library.inboxFolder {
+            Text(!library.canReceiveFiles ? "Waiting for archive access" : folder.paused ? "Imports paused" : folder.status)
+            Button("Open Scan Folder", action: library.openInboxFolder)
+            Button("Check Now", action: library.checkInboxFolder)
+                .disabled(!library.canReceiveFiles || folder.paused || folder.scanning)
+            Button(folder.paused ? "Resume Imports" : "Pause Imports") { folder.setPaused(!folder.paused) }
+                .disabled(!library.canReceiveFiles)
+        }
+        Divider()
+        Button("Quit StowKit") { NSApp.terminate(nil) }
+    }
 }

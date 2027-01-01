@@ -1,10 +1,33 @@
 import Foundation
 
 struct UnderstandingInput: Sendable {
+    static let defaultByteLimit = 4_000
     let document: HouseholdDocument
     let text: String
     let collections: [String]
     let truncated: Bool
+
+    /// Preserve the heading and the end of the document, where totals and deadlines often appear.
+    /// Cut only at character boundaries, including when OCR returns decomposed accents.
+    static func excerpt(_ text: String, byteLimit: Int) -> String {
+        let bytes = text.utf8
+        guard bytes.count > byteLimit else { return text }
+        let gap = "\n[…]\n"
+        let available = byteLimit - gap.utf8.count
+        guard available > 0 else { return "" }
+        let tail = available / 3
+        var end = bytes.index(bytes.startIndex, offsetBy: available - tail)
+        var start = bytes.index(bytes.endIndex, offsetBy: -tail)
+        while end.samePosition(in: text) == nil { bytes.formIndex(before: &end) }
+        while start.samePosition(in: text) == nil { bytes.formIndex(after: &start) }
+        return String(text[..<end]) + gap + text[start...]
+    }
+
+    func limited(to byteLimit: Int) -> UnderstandingInput {
+        guard text.utf8.count > byteLimit else { return self }
+        return UnderstandingInput(document: document, text: Self.excerpt(text, byteLimit: byteLimit),
+                                  collections: collections, truncated: true)
+    }
 }
 struct DocumentUnderstanding: Codable, Sendable, Equatable {
     var title = ""
@@ -29,13 +52,26 @@ struct DocumentUnderstanding: Codable, Sendable, Equatable {
     var entities: [String]?
 }
 protocol DocumentIntelligenceProvider: Sendable {
+    var inputByteLimit: Int { get }
     func understand(_ input: UnderstandingInput) async throws -> DocumentUnderstanding
+}
+
+extension DocumentIntelligenceProvider {
+    var inputByteLimit: Int { UnderstandingInput.defaultByteLimit }
+
+    /// Keep date detection and evidence matching off the main actor, including for custom providers.
+    func validatedUnderstanding(_ input: UnderstandingInput) async throws -> DocumentUnderstanding {
+        let result = try await understand(input)
+        try Task.checkCancellation()
+        return UnderstandingPolicy.validated(result, input: input)
+    }
 }
 
 /// Confidence is a conservative filing heuristic, never a model's claimed probability.
 enum UnderstandingPolicy {
     static let automaticThreshold = 0.90
     static let filingThreshold = 0.65
+    static let reviewCeiling = 0.64
     static let fields = ["title", "summary", "correspondent", "collections", "tags", "review",
                          "documentDate", "documentType", "amount", "dueDate", "expiresAt", "entities"]
     static func validated(_ proposal: DocumentUnderstanding, input: UnderstandingInput) -> DocumentUnderstanding {
@@ -55,14 +91,17 @@ enum UnderstandingPolicy {
         var seen = Set<String>()
         let unique = named.filter { seen.insert($0.lowercased()).inserted }.prefix(5)
         result.entities = unique.isEmpty ? nil : Array(unique)
-        let text = TextNormalization.searchKey(input.text)
-        if !result.correspondent.isEmpty && !text.contains(TextNormalization.searchKey(result.correspondent)) { result.correspondent = "" }
+        if !result.correspondent.isEmpty && !DocumentFacts.named(result.correspondent, in: input.text) { result.correspondent = "" }
         if !input.collections.contains(result.collection) || !evidenceSupported(result.evidence, by: input.text) {
             result.collection = ""; result.confidence = 0
         }
         if !result.confidence.isFinite { result.confidence = 0 }
         result.confidence = min(1, max(0, result.confidence))
-        if input.truncated { result.confidence = min(result.confidence, 0.64); result.note = "Based on the first pages only. Check the rest before filing." }
+        if input.truncated {
+            result.confidence = min(result.confidence, reviewCeiling)
+            let note = "Only excerpts were analyzed. Check the full document before filing."
+            if !result.note.contains(note) { result.note = [result.note, note].filter { !$0.isEmpty }.joined(separator: " ") }
+        }
         return result
     }
     /// The model backs its collection with a quote. Measured on the owner's documents
@@ -93,6 +132,12 @@ enum UnderstandingPolicy {
     static func merge(_ result: DocumentUnderstanding, into document: HouseholdDocument, protected: Set<String>,
                       explicit: Bool = false, trustworthyText: Bool = true) -> HouseholdDocument {
         var edited = document
+        // A second model checking a guessed transcription is not independent verification.
+        // Keep even dates and amounts in the suggestion until the owner has checked the image.
+        guard explicit || trustworthyText else {
+            if !protected.contains("review") { edited.needsReview = true }
+            return edited
+        }
         // Dates and an amount were checked against the text in `validated`, so they are filled even
         // when filing is uncertain; the document stays in Inbox for review either way.
         if !protected.contains("amount"), let amount = result.amount { edited.amount = amount }
@@ -102,7 +147,7 @@ enum UnderstandingPolicy {
         // that is still the import default (the import day). Accepting explicitly may replace any.
         if !protected.contains("documentDate"), let day = result.issuedOn.flatMap(DocumentFacts.date),
            explicit || Calendar.current.isDate(document.documentDate, inSameDayAs: document.importedAt) { edited.documentDate = day }
-        guard explicit || (trustworthyText && result.confidence >= filingThreshold) else {
+        guard explicit || result.confidence >= filingThreshold else {
             if !protected.contains("review") { edited.needsReview = true }
             return edited
         }

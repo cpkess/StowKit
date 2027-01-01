@@ -40,6 +40,31 @@ import CryptoKit
         return document
     }
 
+    func testNavigationPreservesOverviewResultAndRestoresSavedSearchScope() async throws {
+        let store = LibraryStore(root: root.appendingPathComponent("Navigation"), processingEnabled: false)
+        await store.start()
+        store.search = "kitchen"
+        store.openSearchResults()
+        store.navigate(to: .recent)
+        XCTAssertEqual(store.search, "kitchen")
+        store.navigate(to: .inbox)
+        XCTAssertTrue(store.search.isEmpty)
+        store.search = "renewal"
+        store.searchEverything()
+        store.filter = LibraryFilter(tag: "policy")
+        store.saveCurrentView(named: "Renewals")
+        let saved = try XCTUnwrap(store.savedViews.first)
+        store.navigate(to: .trash)
+        XCTAssertFalse(store.searchEverywhere)
+        XCTAssertTrue(store.filter.isEmpty)
+        store.apply(saved)
+        XCTAssertEqual(store.destination, .inbox)
+        XCTAssertTrue(store.searchEverywhere)
+        XCTAssertEqual(store.filter.tag, "policy")
+        XCTAssertEqual(store.search, "renewal")
+        await store.shutdownForSwitch()
+    }
+
     func testOverviewCountsMatchWhatEachChipOpens() async throws {
         try add("Tax bill", due: day(10), collections: ["Taxes"])
         try add("Late invoice", due: day(-3), collections: ["Financial"])

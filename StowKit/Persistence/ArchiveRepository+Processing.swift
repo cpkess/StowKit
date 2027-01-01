@@ -71,7 +71,7 @@ extension ArchiveRepository {
             try queueAnalysis(id, reset: true)
             let pages = try context.fetch(FetchDescriptor<Page>(predicate: #Predicate { $0.documentID == id }))
             for page in pages { context.delete(page) }
-            try forgetModelRead(id)
+            try replaceModelReadPages(id, indexes: [])
             job.completedPages = 0; job.pageCount = 0; job.characterCount = 0; job.ocrPages = 0
         }
         job.state = document.trashedAt == nil ? ProcessingState.queued.rawValue : ProcessingState.paused.rawValue

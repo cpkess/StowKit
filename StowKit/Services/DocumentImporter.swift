@@ -3,6 +3,7 @@ import Foundation
 struct ImportResult {
     let document: HouseholdDocument
     let isDuplicate: Bool
+    var sourceHash: String?
 }
 
 @MainActor final class DocumentImporter {
@@ -13,11 +14,22 @@ struct ImportResult {
         self.storage = storage
     }
     func importFile(_ source: URL) async throws -> ImportResult {
+        try await repository.prepareDeletionIndex()
         let receipt = try await storage.stage(source)
-        return try await commit(receipt)
+        do {
+            let result = try await commit(receipt)
+            // A deletion may have arrived during the final file operation.
+            try repository.requireImportable(hash: receipt.contentHash)
+            return result
+        } catch ArchiveRepository.DeletionError.previouslyDeleted {
+            // This fresh attempt still has its source. Never discard a recovery receipt here.
+            try await storage.discardRejectedImport(receipt)
+            throw ArchiveRepository.DeletionError.previouslyDeleted
+        }
     }
     func recover() async throws -> Int {
         let scan = try await storage.pendingReceipts()
+        if !scan.receipts.isEmpty { try await repository.prepareDeletionIndex() }
         var count = 0
         var errors = scan.errors
         // A damaged recovery record must not prevent other valid imports from being committed.
@@ -31,20 +43,29 @@ struct ImportResult {
         return count
     }
     private func commit(_ receipt: ImportReceipt) async throws -> ImportResult {
+        try repository.requireImportable(hash: receipt.contentHash)
         if let existing = try repository.matching(hash: receipt.contentHash) {
-            try await storage.discardDuplicate(receipt, existing: existing)
-            return ImportResult(document: existing, isDuplicate: true)
+            return try await duplicate(receipt, existing: existing)
         }
         try await storage.promote(receipt)
-        // Another caller may have committed the same hash while promotion was awaited.
+        // Another caller may have committed or deleted the same hash during promotion.
+        try repository.requireImportable(hash: receipt.contentHash)
         if let existing = try repository.matching(hash: receipt.contentHash) {
-            try await storage.discardDuplicate(receipt, existing: existing)
-            return ImportResult(document: existing, isDuplicate: true)
+            return try await duplicate(receipt, existing: existing)
         }
-        let document = receipt.document(archiveID: repository.archiveID)
-        try repository.insert(document)
+        var document = receipt.document(archiveID: repository.archiveID)
+        receipt.metadata?.apply(to: &document)
+        try repository.insert(document, recovered: receipt.metadata)
         // If cleanup fails, the committed document is still safe; replay will deduplicate it.
         try? await storage.finish(receipt)
-        return ImportResult(document: document, isDuplicate: false)
+        return ImportResult(document: document, isDuplicate: false, sourceHash: receipt.sourceHash)
+    }
+    private func duplicate(_ receipt: ImportReceipt, existing: HouseholdDocument) async throws -> ImportResult {
+        let state = try repository.originalCloudState(existing.id)
+        let verified = state?.cloudVerified == true
+        // For remote-only records an installed original is evidence of a verified download.
+        if state?.remote == true && !verified { _ = try await storage.localOriginal(for: existing) }
+        try await storage.discardDuplicate(receipt, existing: existing, restoreVerifiedCopy: verified)
+        return ImportResult(document: existing, isDuplicate: true, sourceHash: receipt.sourceHash)
     }
 }

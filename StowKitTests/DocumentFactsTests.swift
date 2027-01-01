@@ -41,11 +41,17 @@ import CryptoKit
         XCTAssertEqual(DocumentFacts.supportedAmount("$3,972.96", in: bill), "$3,972.96")
         XCTAssertEqual(DocumentFacts.supportedAmount("3972.96 USD", in: bill), "3972.96 USD")
         XCTAssertNil(DocumentFacts.supportedAmount("$4,000.00", in: bill))
+        XCTAssertNil(DocumentFacts.supportedAmount("$72.96", in: bill), "part of a larger number")
+        XCTAssertNil(DocumentFacts.supportedAmount("$3,972.9", in: bill), "an incomplete decimal")
+        XCTAssertNil(DocumentFacts.supportedAmount("Please pay $3,972.96 now", in: bill))
+        XCTAssertEqual(DocumentFacts.supportedAmount("240,00 EUR", in: "Total: 240,00 EUR"), "240,00 EUR")
         XCTAssertNil(DocumentFacts.supportedAmount("paid in full", in: bill))
     }
     func testBuiltInRulesReadOnlyALabeledDate() {
         XCTAssertEqual(DocumentFacts.labeledDay(in: "Invoice date: March 15, 2026\nShipped April 2, 2026"), "2026-03-15")
         XCTAssertNil(DocumentFacts.labeledDay(in: "Shipped April 2, 2026"), "an unlabeled date isn't assumed to be the document's")
+        XCTAssertNil(DocumentFacts.labeledDay(in: "Due date: March 15, 2026"))
+        XCTAssertEqual(DocumentFacts.labeledDay(in: "Due date: March 15, 2026\nDate: March 1, 2026"), "2026-03-01")
     }
     func testValidationDropsAnInventedDateOrAmount() {
         let result = UnderstandingPolicy.validated(DocumentUnderstanding(title: "Bill", confidence: 0.7,

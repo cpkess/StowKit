@@ -61,7 +61,7 @@ import CoreText
         var box = CGRect(x: 0, y: 0, width: 612, height: 792)
         let context = try XCTUnwrap(CGContext(consumer: XCTUnwrap(CGDataConsumer(data: data as CFMutableData)), mediaBox: &box, nil))
         context.beginPDFPage(nil); context.fill(CGRect(x: 10, y: 10, width: 50, height: 50)); context.endPDFPage(); context.closePDF()
-        let folder = InboxFolder(importer: DocumentImporter(repository: repository, storage: storage), fixedFolder: drop, onImported: { _ in }, onChange: {})
+        let folder = InboxFolder(importer: DocumentImporter(repository: repository, storage: storage), fixedFolder: drop, onImported: { _ in })
         _ = try ShareDropbox.place({ try (data as Data).write(to: $0) }, named: "Shared Page.pdf", in: drop)
         await folder.scan()
         XCTAssertEqual(try repository.documentCount(), 1)

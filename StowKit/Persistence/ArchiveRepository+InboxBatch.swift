@@ -3,11 +3,28 @@ import SwiftData
 
 /// One Inbox document as the batch organizer shows it.
 struct InboxBatchItem: Identifiable, Equatable, Sendable {
-    let id: UUID
-    let title: String
+    let document: HouseholdDocument
     let state: String
     let suggestion: DocumentUnderstanding?
+    let protectedFields: Set<String>
+    let reliableText: Bool
+    var id: UUID { document.id }
     var working: Bool { ["queued", "analyzing", "waitingText"].contains(state) }
+    var suggestedCollection: String { protectedFields.contains("collections") ? "" : suggestion?.collection ?? "" }
+    var canPreselect: Bool {
+        guard state == "complete", reliableText, protectedFields.isEmpty, let suggestion,
+              !suggestion.title.isEmpty, !suggestedCollection.isEmpty else { return false }
+        return suggestion.confidence >= UnderstandingPolicy.automaticThreshold && suggestion.note.isEmpty
+    }
+}
+
+/// Preview and save use the same policy. Reviewing is always intentional, even if the owner
+/// previously returned the document to Inbox. Other manual changes, including clears, survive.
+extension UnderstandingPolicy {
+    static func reviewed(_ document: HouseholdDocument, suggestion: DocumentUnderstanding,
+                         protected: Set<String>) -> HouseholdDocument {
+        merge(suggestion, into: document, protected: protected.subtracting(["review"]), explicit: true)
+    }
 }
 
 extension ArchiveRepository {
@@ -15,8 +32,24 @@ extension ArchiveRepository {
     func inboxBatchItems() throws -> [InboxBatchItem] {
         let records = try context.fetch(FetchDescriptor<Record>(predicate: #Predicate { $0.needsReview && $0.trashedAt == nil },
                                                                 sortBy: [SortDescriptor(\.importedAt, order: .reverse)]))
-        let analyses = try analysisSnapshots(records.map(\.id))
-        return records.map { InboxBatchItem(id: $0.id, title: $0.title, state: analyses[$0.id]?.state ?? "", suggestion: analyses[$0.id]?.result) }
+        guard !records.isEmpty else { return [] }
+        let ids = records.map(\.id)
+        let analyses = try context.fetch(FetchDescriptor<Analysis>(predicate: #Predicate { ids.contains($0.documentID) }))
+        let byID = Dictionary(uniqueKeysWithValues: analyses.map { ($0.documentID, $0) })
+        let processing = try processingOverview(ids: ids).snapshots
+        let names = Set(try collections().map(\.name))
+        return records.map { record in
+            let analysis = byID[record.id]
+            let text = processing[record.id]
+            let state = text?.state == .failed ? "readFailed" : analysis?.state ?? ""
+            var suggestion = state == "complete" ? analysis?.snapshot.result : nil
+            if let name = suggestion?.collection, !names.contains(name) { suggestion?.collection = "" }
+            // Old suggestions can carry high confidence even on a barely legible scan.
+            // Require a manual check for scans without reading page text on the main actor.
+            let reliable = text?.state == .complete && text?.ocrPages == 0 && (text?.characterCount ?? 0) > 0
+            return InboxBatchItem(document: record.document, state: state, suggestion: suggestion,
+                                  protectedFields: Set(analysis?.protectedFields ?? []), reliableText: reliable)
+        }
     }
     /// Queues fresh suggestions; documents already being read are left alone. Returns how many.
     @discardableResult
@@ -28,15 +61,19 @@ extension ArchiveRepository {
         }
         return queued
     }
-    /// Accepts a document's suggestion with the owner's chosen collection ("" for none), exactly
-    /// as Use Suggestions does: the fields it fills become protected, and it leaves Inbox.
-    func acceptSuggestion(_ id: UUID, collection: String) throws {
+    /// A nil collection uses the suggestion. An empty string adds nothing. Only the detailed
+    /// inspector, which explicitly warns about replacing edits, opts into that behavior.
+    func acceptSuggestion(_ id: UUID, collection: String?, replaceEdits: Bool = false) throws {
         guard let document = try document(id), document.trashedAt == nil else { return }
         let job = try analysis(id)
-        var result = job?.snapshot.result ?? DocumentUnderstanding()
-        result.collection = try collections().contains { $0.name == collection } ? collection : ""
+        let protected = Set(job?.protectedFields ?? [])
+        var result = (job?.state == "complete" || replaceEdits ? job?.snapshot.result : nil) ?? DocumentUnderstanding()
+        let name = collection ?? result.collection
+        result.collection = try collections().contains { $0.name == name } ? name : ""
+        var reviewed = UnderstandingPolicy.reviewed(document, suggestion: result, protected: replaceEdits ? [] : protected)
+        reviewed.modifiedAt = Date()
         if let job {
-            var fields = Set(job.protectedFields)
+            var fields = protected
             fields.insert("review")
             if !result.title.isEmpty { fields.insert("title") }
             if !result.summary.isEmpty { fields.insert("summary") }
@@ -51,6 +88,6 @@ extension ArchiveRepository {
             if result.entities != nil { fields.insert("entities") }
             job.protectedFields = fields.sorted()
         }
-        try update(UnderstandingPolicy.merge(result, into: document, protected: [], explicit: true))
+        try update(reviewed)
     }
 }

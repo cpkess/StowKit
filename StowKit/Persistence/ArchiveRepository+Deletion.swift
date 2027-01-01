@@ -7,11 +7,50 @@ import SwiftData
 /// kept in the checkpoint table, so a crash between steps leaves work to finish, never orphans.
 extension ArchiveRepository {
     enum DeletionError: LocalizedError {
-        case notInTrash
-        var errorDescription: String? { "Only documents in Trash can be deleted permanently." }
+        case notInTrash, previouslyDeleted
+        var errorDescription: String? {
+            switch self {
+            case .notInTrash: "Only documents in Trash can be deleted permanently."
+            case .previouslyDeleted: "An identical document was permanently deleted from this archive. StowKit can’t import the same file again. Keep the source file."
+            }
+        }
     }
     private static let filePurge = "purge-files:"
     private static let cloudPurge = "purge-cloud:"
+    private static let deletedHash = "deleted-original:"
+
+    /// Older tombstones are keyed by a local UUID, so their hash cannot be looked up directly.
+    /// Read the journal once off the main actor. New deletions update the index in the same save.
+    func prepareDeletionIndex() async throws {
+        let key = "deleted-original-index-v1"
+        guard try checkpointValue(key) == nil else { return }
+        let store = container
+        let hashes = try await Task.detached {
+            let reader = ModelContext(store)
+            var hashes = Set<String>()
+            let marker = Data("\"deleted\"".utf8)
+            try reader.enumerate(FetchDescriptor<ArchiveSchemaV5.SyncRecord>(), batchSize: 128) { row in
+                guard row.key.hasPrefix("document:"), row.payload.range(of: marker) != nil else { return }
+                let metadata = try JSONDecoder().decode(SyncMetadata.self, from: row.payload)
+                if metadata.isTombstone, case .text(let hash) = metadata.fields["contentHash"]?.value {
+                    hashes.insert(hash)
+                }
+            }
+            return hashes
+        }.value
+        do {
+            for hash in hashes { try setCheckpoint(Self.deletedHash + hash, "deleted") }
+            try setCheckpoint(key, "done")
+            try save()
+        } catch { context.rollback(); throw error }
+    }
+
+    func requireImportable(hash: String) throws {
+        if try hasDeletionMarker(hash: hash) { throw DeletionError.previouslyDeleted }
+    }
+    func hasDeletionMarker(hash: String) throws -> Bool {
+        try checkpointValue(Self.deletedHash + hash) != nil
+    }
 
     /// Delete documents that are in Trash, here and — once synced — from iCloud and every Mac.
     func permanentlyDelete(_ ids: [UUID]) throws {
@@ -21,9 +60,10 @@ extension ArchiveRepository {
                 guard document.trashedAt != nil else { throw DeletionError.notInTrash }
                 let textEmpty = (try processingJob(id)?.snapshot.characterCount ?? 0) == 0
                 try journalTombstone(documentID: id, contentHash: document.contentHash)
+                try setCheckpoint(Self.deletedHash + document.contentHash, "deleted")
                 try removeLocalRecords(document)
                 // Waits for the tombstone to reach iCloud before its content is deleted there.
-                setCheckpoint(Self.cloudPurge + document.contentHash, "waiting|" + (textEmpty ? "keep-text" : "text"))
+                try setCheckpoint(Self.cloudPurge + document.contentHash, "waiting|" + (textEmpty ? "keep-text" : "text"))
             }
             try save()
         } catch { context.rollback(); throw error }
@@ -32,12 +72,18 @@ extension ArchiveRepository {
     /// A tombstone arrived from iCloud: remove this Mac's copy and drop any unsent edits to it.
     /// Throws when the payload is not a well-formed tombstone for this archive.
     func applyIncomingTombstone(_ wire: SyncMetadata) throws {
-        guard wire.archiveID == archiveID, case .text(let hash) = wire.fields["contentHash"]?.value,
-              hash.count == 64, hash.allSatisfy(\.isHexDigit),
+        guard wire.formatVersion == 1, wire.archiveID == archiveID, wire.isTombstone,
+              case .text(let hash) = wire.fields["contentHash"]?.value,
+              hash.count == 64, hash == hash.lowercased(), hash.allSatisfy(\.isHexDigit),
               case .text(let identity) = wire.fields["id"]?.value,
               identity == CloudDocumentIdentity.id(archive: archiveID, hash: hash).uuidString,
               wire.recordKey == "document:\(identity)" else { throw SyncRecoveryError.invalidPayload }
-        guard let document = try matching(hash: hash) else { return }
+        // A new Mac can receive a deletion without ever seeing the original document.
+        try setCheckpoint(Self.deletedHash + hash, "deleted")
+        guard let document = try matching(hash: hash) else {
+            try removePendingTextDownload(hash)
+            return
+        }
         let key = "document:\(document.id.uuidString)"
         try removeLocalRecords(document)
         // Replace any pending local edit with the tombstone and mark it sent: the deletion wins.
@@ -48,10 +94,15 @@ extension ArchiveRepository {
     }
 
     /// Called once iCloud has accepted a tombstone, making its content safe to delete there.
-    func tombstoneAccepted(_ metadata: SyncMetadata) {
+    func tombstoneAccepted(_ metadata: SyncMetadata) throws {
         guard metadata.isTombstone, case .text(let hash) = metadata.fields["contentHash"]?.value,
-              let value = checkpointValue(Self.cloudPurge + hash), value.hasPrefix("waiting|") else { return }
-        setCheckpoint(Self.cloudPurge + hash, "ready|" + value.dropFirst("waiting|".count))
+              let value = try checkpointValue(Self.cloudPurge + hash), value.hasPrefix("waiting|") else { return }
+        try setCheckpoint(Self.cloudPurge + hash, "ready|" + value.dropFirst("waiting|".count))
+    }
+    private func removePendingTextDownload(_ hash: String) throws {
+        for row in try context.fetch(FetchDescriptor<TextDownload>(predicate: #Predicate { $0.sourceHash == hash })) {
+            context.delete(row)
+        }
     }
     func pendingFilePurges() throws -> [(id: UUID, relativePath: String)] {
         try checkpoints(prefix: Self.filePurge).compactMap { key, value in
@@ -73,20 +124,21 @@ extension ArchiveRepository {
         if let analysis = try analysis(id) { context.delete(analysis) }
         if let job = try processingJob(id) { context.delete(job) }
         for page in try context.fetch(FetchDescriptor<Page>(predicate: #Predicate { $0.documentID == id })) { context.delete(page) }
+        try replaceModelReadPages(id, indexes: [])
         if let state = try originalCloudState(id) { context.delete(state) }
         for row in try context.fetch(FetchDescriptor<ArchiveSchemaV7.Membership>(predicate: #Predicate { $0.documentID == id })) { context.delete(row) }
         for row in try context.fetch(FetchDescriptor<ArchiveSchemaV7.TextUpload>(predicate: #Predicate { $0.documentID == id })) { context.delete(row) }
-        for row in try context.fetch(FetchDescriptor<ArchiveSchemaV8.TextDownload>(predicate: #Predicate { $0.sourceHash == hash })) { context.delete(row) }
+        try removePendingTextDownload(hash)
         for conflict in try openConflictRecords("document:\(id.uuidString)") { conflict.status = "superseded" }
         markSearchChanged(id)
-        setCheckpoint(Self.filePurge + id.uuidString, document.relativePath)
+        try setCheckpoint(Self.filePurge + id.uuidString, document.relativePath)
     }
 
-    private func checkpointValue(_ key: String) -> String? {
-        (try? context.fetch(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key == key })).first)?.value
+    private func checkpointValue(_ key: String) throws -> String? {
+        try context.fetch(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key == key })).first?.value
     }
-    private func setCheckpoint(_ key: String, _ value: String) {
-        if let row = try? context.fetch(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key == key })).first { row.value = value }
+    private func setCheckpoint(_ key: String, _ value: String) throws {
+        if let row = try context.fetch(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key == key })).first { row.value = value }
         else { context.insert(Checkpoint(key, value: value)) }
     }
     private func clearCheckpoint(_ key: String) throws {

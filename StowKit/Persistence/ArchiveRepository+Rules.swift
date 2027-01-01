@@ -43,7 +43,7 @@ extension ArchiveRepository {
         do {
             for record in try context.fetch(FetchDescriptor<Record>()) {
                 let document = record.document
-                guard document.trashedAt == nil else { continue }
+                guard document.trashedAt == nil, try canAutoFile(document.id) else { continue }
                 let protected = Set(try analysis(document.id)?.protectedFields ?? UnderstandingPolicy.fields)
                 var (edited, applied) = try applyFilingRules(to: document, before: document, protected: protected)
                 guard !applied.isEmpty, edited != document else { continue }
@@ -79,8 +79,7 @@ extension ArchiveRepository {
     // MARK: Pages Apple Intelligence read from the image, per document
 
     private static let modelReadKey = "model-read-pages-v1"
-    /// Document ID to the page indexes a model read. Local: the sync format carries no such field,
-    /// and a Mac on an older version rejects any field it does not know.
+    /// Document ID to the page indexes a model read. Also carried in synced text blobs.
     func modelReadPages() throws -> [String: [Int]] { try storedJSON(Self.modelReadKey) ?? [:] }
     func wasReadByModel(_ id: UUID) -> Bool { ((try? modelReadPages())?[id.uuidString]?.isEmpty == false) }
     /// Called inside the transaction that saves the page, so the note and the text commit together.
@@ -92,10 +91,12 @@ extension ArchiveRepository {
         pages[id.uuidString] = indexes.sorted()
         try writeJSON(pages, Self.modelReadKey)
     }
-    func forgetModelRead(_ id: UUID) throws {
+    /// Update in the same transaction as the page replacement or extraction reset.
+    func replaceModelReadPages(_ id: UUID, indexes: [Int]) throws {
         var pages = try modelReadPages()
-        guard pages.removeValue(forKey: id.uuidString) != nil else { return }
-        try storeJSON(pages, Self.modelReadKey)
+        guard pages[id.uuidString, default: []] != indexes else { return }
+        pages[id.uuidString] = indexes.isEmpty ? nil : indexes
+        try writeJSON(pages, Self.modelReadKey)
     }
 
     /// Per-Mac settings kept as JSON in a checkpoint row: no schema change, not synced.

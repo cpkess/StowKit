@@ -2,21 +2,30 @@ import Foundation
 import SwiftData
 
 extension TextSearchService {
-    func analysisInput(_ document: HouseholdDocument, collections: [String]) throws -> UnderstandingInput {
+    func analysisInput(_ document: HouseholdDocument, collections: [String],
+                       byteLimit: Int = UnderstandingInput.defaultByteLimit) throws -> UnderstandingInput {
         let context = ModelContext(modelContainer)
         let id = document.id
         var descriptor = FetchDescriptor<Page>(predicate: #Predicate { $0.documentID == id }, sortBy: [SortDescriptor(\.pageIndex)])
         let count = try context.fetchCount(descriptor)
-        descriptor.fetchLimit = 8
-        let pages = try context.fetch(descriptor)
-        var bytes: [UInt8] = []
-        var truncated = count > pages.count
-        for page in pages {
-            let remaining = max(0, 4_000 - bytes.count)
-            if page.text.utf8.count + 1 > remaining { truncated = true }
-            bytes.append(contentsOf: (page.text + "\n").utf8.prefix(remaining))
+        // Bound both database reads and the text we assemble, even for a book-sized PDF.
+        var truncated = count > 32
+        descriptor.fetchLimit = truncated ? 24 : 32
+        var pages = try context.fetch(descriptor)
+        if truncated {
+            descriptor.fetchOffset = count - 8
+            descriptor.fetchLimit = 8
+            pages.append(contentsOf: try context.fetch(descriptor))
         }
-        return UnderstandingInput(document: document, text: String(decoding: bytes, as: UTF8.self), collections: collections, truncated: truncated)
+        var parts: [String] = []
+        for page in pages {
+            try Task.checkCancellation()
+            if count > 32 && parts.count == 24 { parts.append("[…]") }
+            if page.text.utf8.count > byteLimit { truncated = true }
+            parts.append(UnderstandingInput.excerpt(page.text, byteLimit: byteLimit))
+        }
+        return UnderstandingInput(document: document, text: parts.joined(separator: "\n"),
+                                  collections: collections, truncated: truncated).limited(to: byteLimit)
     }
     func recoverAnalysisQueue() throws {
         typealias Analysis = ArchiveSchemaV4.AnalysisRecord

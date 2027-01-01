@@ -91,7 +91,14 @@ actor OCRService: DocumentTextExtractor {
               modelReader.isAvailable else {
             return ExtractedPage(text: recognized, method: .ocr)
         }
-        guard let read = try? await modelReader.read(image) else { return ExtractedPage(text: recognized, method: .ocr) }
+        let read: String
+        do { read = try await modelReader.read(image) }
+        catch is CancellationError { throw CancellationError() }
+        catch {
+            try Task.checkCancellation()
+            return ExtractedPage(text: recognized, method: .ocr)
+        }
+        try Task.checkCancellation()
         let transcribed = TextNormalization.normalize(read)
         // Keep whatever reads better; the model is a fallback, not an authority.
         guard !transcribed.isEmpty, Self.reads(transcribed, betterThan: recognized) else {
@@ -103,8 +110,10 @@ actor OCRService: DocumentTextExtractor {
     /// that answers a receipt with one clean word has read less of the page, not more — that
     /// happened on the owner's archive ("Dillenburg" for a page recognition read as eight words).
     static func reads(_ candidate: String, betterThan current: String) -> Bool {
-        let candidateWords = TextQuality.words(in: candidate).count, currentWords = TextQuality.words(in: current).count
-        guard currentWords > 0 else { return candidateWords > 0 }
+        let candidateWords = TextQuality.words(in: candidate).filter { $0.contains { $0.isLetter || $0.isNumber } }.count
+        let currentWords = TextQuality.words(in: current).count
+        guard candidateWords >= 2 else { return false }
+        guard currentWords > 0 else { return true }
         guard candidateWords >= currentWords else { return false }
         let candidateShare = TextQuality.readableShare(candidate), currentShare = TextQuality.readableShare(current)
         return candidateShare > currentShare + 0.1 || candidateWords >= currentWords * 2

@@ -63,10 +63,10 @@ final class LibraryStore {
     private(set) var entityKinds: [String: EntityKind] = [:]
     private(set) var addedReminders: [String: String] = [:]
     var errorMessage: String?
-    var cloudStatus = "iCloud is off"
+    var cloudStatus = "Archive sync is off"
     var cloudHasError = false
-    var cloudReadOnly = false
-    var cloudAccessSuspended = false
+    var cloudReadOnly = false { didSet { if oldValue != cloudReadOnly { updateFolderAccess() } } }
+    var cloudAccessSuspended = false { didSet { if oldValue != cloudAccessSuspended { updateFolderAccess() } } }
     var cloudEnabled = false
     var cloudBusy = false
     /// Why this Mac isn't using the iCloud archive, when the resolver decided to stay local.
@@ -106,7 +106,7 @@ final class LibraryStore {
     private var selectedOverride: HouseholdDocument?
     var selectedDocument: HouseholdDocument? { documents.first { $0.id == selection } ?? (selectedOverride?.id == selection ? selectedOverride : nil) }
     private(set) var analysis: [UUID: AnalysisSnapshot] = [:]
-    /// Documents whose text Apple Intelligence read from the page image; kept per Mac.
+    /// Documents with text transcribed from a page image by Apple Intelligence.
     private(set) var readByModel: Set<UUID> = []
     @ObservationIgnored private var intelligenceProcessor: DocumentIntelligenceProcessor?
     @ObservationIgnored private var processor: DocumentProcessor?
@@ -126,11 +126,15 @@ final class LibraryStore {
     @ObservationIgnored private var repository: ArchiveRepository?
     @ObservationIgnored private var importer: DocumentImporter?
     @ObservationIgnored private var pendingURLs: [URL] = []
-    @ObservationIgnored private var inboxFolder: InboxFolder?
+    private(set) var inboxFolder: InboxFolder?
     @ObservationIgnored private var sharedInbox: InboxFolder?
     @ObservationIgnored private var shareObserver: NSObjectProtocol?
-    private(set) var inboxFolderURL: URL?
-    private(set) var inboxFolderStatus = ""
+    var canReceiveFiles: Bool { isReady && !isLoading && !switchingArchive && !cloudReadOnly && !cloudAccessSuspended }
+    private var switchingArchive = false
+    var isSharedArchive = false
+    var showProcessingSetup = false
+    var canConfigureFolder: Bool { canReceiveFiles && inboxFolder != nil && inboxFolder?.refiling?.blocked != true }
+    var inboxFolderURL: URL? { inboxFolder?.url }
     private(set) var filingRules: [FilingRule] = []
     private(set) var rulesMessage = ""
     private(set) var organizeItems: [InboxBatchItem] = []
@@ -142,37 +146,60 @@ final class LibraryStore {
     var isOrganizingInbox = false
     var showOrganizeInbox = false
 
-    init(root: URL = DocumentStorageManager.defaultRoot, processingEnabled: Bool = true) {
+    /// An isolated library can run the full processor without opening the user’s cloud or Share destinations.
+    @ObservationIgnored private let isolatedDefaults: UserDefaults?
+    init(root: URL = DocumentStorageManager.defaultRoot, processingEnabled: Bool = true, isolatedDefaults: UserDefaults? = nil) {
+        self.isolatedDefaults = isolatedDefaults
         self.processingEnabled = processingEnabled
         storage = DocumentStorageManager(root: root)
         thumbnails = ThumbnailService(storage: storage)
     }
     func refreshCloudState() {
+        if isOrganizingInbox { refreshOrganizeItems() }
         cloudConflicts = (try? repository?.syncConflicts()) ?? []
         collections = (try? repository?.collections()) ?? collections
         if let id = selection { selectedOverride = try? repository?.document(id) }
         refreshTextSearch(resetLimit: false)
     }
     func connectCloud() async {
-        guard let repository, let reader = textSearchService, !cloudBusy else { return }
+        guard let repository, let reader = textSearchService, isolatedDefaults == nil, !cloudBusy, !switchingArchive else { return }
         cloudBusy = true; defer { cloudBusy = false }
         do {
             let binding: CloudArchiveBinding
             if let existing = try repository.cloudBinding() { binding = existing.0 }
-            else { binding = try await CloudSetup.privateBinding(archiveID: repository.archiveID) }
+            else {
+                // Explicit enable must follow the same one-archive decision as launch.
+                // Re-check after the network call in case a local import happened in the meantime.
+                let zones = try await CloudSetup.archives().filter { !$0.shared }
+                guard !switchingArchive else { return }
+                let facts = ArchiveFacts(localArchiveID: repository.archiveID, documentCount: try repository.documentCount(),
+                                         binding: nil, pausedByOwner: false, privateZones: zones)
+                switch ArchiveResolver.resolve(facts) {
+                case .join(let existing):
+                    guard !isImporting, paperlessProgress == nil, inboxFolder?.scanning != true,
+                          sharedInbox?.scanning != true else { cloudStatus = "Finish importing before connecting to iCloud."; return }
+                    await openCloudArchive(existing)
+                    return
+                case .stayLocal(let reason): archiveNote = reason; cloudStatus = reason; return
+                case .connect, .upload: binding = try await CloudSetup.privateBinding(archiveID: repository.archiveID)
+                }
+            }
             guard CloudSetup.containerID == binding.containerID, CloudSetup.environment == binding.environment else { throw CloudArchiveError.setupRequired }
             if binding.shared { cloudAccessSuspended = true }
             let transport = CloudKitArchiveTransport(binding: binding)
             try await transport.verifyAccount()
-            cloudReadOnly = !(try await transport.canWrite())
+            let writable = try await transport.canWrite()
+            guard !switchingArchive else { return }
             try repository.bindCloud(binding)
+            cloudReadOnly = !writable
             cloudEnabled = true; cloudHasError = false; cloudAccessSuspended = false; archiveNote = nil
             UserDefaults.standard.removeObject(forKey: Self.cloudPausedKey)
             await storage.setCloudTransport(transport)
+            guard !switchingArchive else { return }
             cloudCoordinator = CloudSyncCoordinator(repository: repository, storage: storage, reader: reader, transport: transport,
                 onStatus: { [weak self] status, failed in self?.cloudStatus = status; self?.cloudHasError = failed },
                 onUpdate: { [weak self] in self?.refreshCloudState(); self?.processUnprocessedRemote() }, onAccess: { [weak self] writable in self?.cloudReadOnly = !writable },
-                onSuspended: { [weak self] in self?.cloudAccessSuspended = binding.shared; self?.cloudTimer?.cancel() })
+                onSuspended: { [weak self] in self?.cloudAccessSuspended = binding.shared; self?.cloudEnabled = false; self?.cloudTimer?.cancel() })
             cloudCoordinator?.schedule()
             cloudTimer?.cancel()
             cloudTimer = Task { [weak self] in
@@ -187,8 +214,10 @@ final class LibraryStore {
                     // Not `pauseCloud()`: that records an owner's pause and would leave iCloud off.
                     // Reconnecting re-verifies the account and refuses a different one.
                     Task { @MainActor in
-                        guard let self else { return }
+                        guard let self, self.accountObserver != nil, !self.switchingArchive else { return }
                         self.cloudAccessSuspended = binding.shared
+                        self.cloudEnabled = false
+                        self.cloudReadOnly = true
                         await self.stopCloudTransport()
                         await self.connectCloud()
                     }
@@ -198,6 +227,8 @@ final class LibraryStore {
     }
     /// Only the owner pauses iCloud. The pause is remembered so launch doesn't reconnect.
     func pauseCloud() async {
+        guard !isSharedArchive, !cloudBusy, !switchingArchive else { return }
+        if let accountObserver { NotificationCenter.default.removeObserver(accountObserver); self.accountObserver = nil }
         await stopCloudTransport()
         try? repository?.disableCloud(); cloudEnabled = false
         UserDefaults.standard.set(true, forKey: Self.cloudPausedKey)
@@ -209,9 +240,10 @@ final class LibraryStore {
         await storage.setCloudTransport(nil)
     }
     func shutdownForSwitch() async {
+        switchingArchive = true
+        inboxFolder?.stop(); sharedInbox?.stop()
         cloudTimer?.cancel(); searchTask?.cancel()
         await cloudCoordinator?.stop(); await processor?.stop(); await intelligenceProcessor?.stop()
-        inboxFolder?.stop(); sharedInbox?.stop()
         if let shareObserver { DistributedNotificationCenter.default().removeObserver(shareObserver); self.shareObserver = nil }
         if let accountObserver { NotificationCenter.default.removeObserver(accountObserver); self.accountObserver = nil }
     }
@@ -223,7 +255,7 @@ final class LibraryStore {
     /// This Mac's own archive ID, remembered so a stale iCloud copy of it is never reopened.
     static let thisMacArchiveKey = "StowKitThisMacArchiveID"
     private var isThisMacArchive: Bool { storage.root.standardizedFileURL == DocumentStorageManager.defaultRoot.standardizedFileURL }
-    var archiveTitle: String { cloudEnabled ? (cloudReadOnly ? "Shared Household" : "iCloud") : "On This Mac" }
+    var archiveTitle: String { isSharedArchive ? "Shared Household" : (cloudEnabled ? "iCloud" : "On This Mac") }
 
     /// Launch-time: find the one archive in iCloud and use it. See `ArchiveResolver`.
     private func resolveArchive() async {
@@ -234,31 +266,43 @@ final class LibraryStore {
             do { facts.privateZones = try await CloudSetup.archives().filter { !$0.shared } }
             catch { cloudStatus = error.localizedDescription; cloudHasError = true; return }
         }
+        guard !switchingArchive else { return }
         switch ArchiveResolver.resolve(facts) {
         case .connect: await connectCloud()
-        case .upload(let ask): if ask { cloudProposal = true } else { await connectCloud() }
+        case .upload:
+            // A new Mac may use Drive for intake without uploading the entire library.
+            cloudStatus = "Archive stored on this Mac"
         case .join(let binding): await openCloudArchive(binding)
         case .stayLocal(let reason): archiveNote = reason; cloudStatus = reason
         }
     }
     private func openCloudArchive(_ binding: CloudArchiveBinding) async {
+        switchingArchive = true
+        updateFolderAccess()
         do {
             await stopCloudTransport()
             await processor?.stop(); await intelligenceProcessor?.stop()
             let root = try CloudSetup.prepareArchive(binding)
             NotificationCenter.default.post(name: .stowKitSwitchArchive, object: root)
-        } catch { cloudStatus = error.localizedDescription; cloudHasError = true }
+        } catch {
+            switchingArchive = false
+            cloudStatus = error.localizedDescription
+            cloudHasError = true
+            updateFolderAccess()
+            if processingEnabled && canReceiveFiles { processor?.start(); intelligenceProcessor?.start() }
+        }
     }
 
     // MARK: Saved views and tags
 
     func apply(_ view: SavedView) {
         destination = view.destination; search = view.query; filter = view.filter
+        searchEverywhere = view.everywhere == true && view.destination != .trash
     }
     func saveCurrentView(named name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        storeViews(savedViews + [SavedView(name: trimmed, destination: destination ?? .recent, query: search, filter: filter)])
+        storeViews(savedViews + [SavedView(name: trimmed, destination: destination ?? .recent, query: search, filter: filter, everywhere: searchEverywhere)])
     }
     func deleteSavedView(_ id: UUID) { storeViews(savedViews.filter { $0.id != id }) }
     private func storeViews(_ views: [SavedView]) {
@@ -268,6 +312,17 @@ final class LibraryStore {
     func showTag(_ tag: String) { destination = .recent; search = ""; filter = LibraryFilter(tag: tag) }
     /// The home page, with nothing selected: it shows where a document's details would.
     func showOverview() { destination = .overview; search = ""; filter = LibraryFilter(); selectedIDs = [] }
+    func openSearchResults(selecting id: UUID? = nil) {
+        destination = .recent
+        selection = id
+    }
+    func navigate(to place: LibraryDestination?) {
+        guard let place, place != destination else { return }
+        search = ""
+        filter = LibraryFilter()
+        selectedIDs = []
+        destination = place
+    }
     func showCollection(_ name: String) { destination = .collection(name); search = ""; filter = LibraryFilter() }
     func showInbox() { destination = .inbox; search = ""; filter = LibraryFilter() }
     func show(upcoming: LibraryFilter.Upcoming) { destination = .recent; search = ""; filter = LibraryFilter(upcoming: upcoming); newestFirst = true }
@@ -348,35 +403,89 @@ final class LibraryStore {
 
     // MARK: Inbox folder
 
-    func chooseInboxFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
-        panel.prompt = "Use as Inbox Folder"
-        panel.message = "Choose a folder, ideally in iCloud Drive. StowKit imports documents added to it and moves them to the Trash."
-        guard panel.runModal() == .OK, let folder = panel.url else { return }
-        do { try inboxFolder?.use(folder) } catch { errorMessage = "StowKit can’t use that folder.\n\n\(error.localizedDescription)" }
-        refreshInboxFolderState()
+    func useInboxFolder(_ folder: URL, processed: URL? = nil, options: FilingOptions? = nil) throws {
+        guard canConfigureFolder, let inboxFolder else { throw CocoaError(.fileWriteNoPermission) }
+        try inboxFolder.use(folder, processed: processed, options: options)
     }
-    func stopUsingInboxFolder() { inboxFolder?.stopUsing() }
-    /// Documents sent with Share → StowKit wait in the App Group drop folder until imported:
-    /// immediately when the extension posts its notification, or on the next launch.
-    private func startSharedInbox(_ importer: DocumentImporter) {
-        guard !cloudReadOnly, !cloudAccessSuspended, let folder = ShareDropbox.folder else { return }
-        sharedInbox = InboxFolder(importer: importer, fixedFolder: folder,
-                                  onImported: { [weak self] in self?.inboxDidImport($0) }, onChange: {})
-        sharedInbox?.start()
-        shareObserver = DistributedNotificationCenter.default().addObserver(forName: ShareDropbox.notification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.sharedInbox?.scan() }
+    func recoverDocuments(_ urls: [URL]) async -> String {
+        guard canReceiveFiles, let importer, !isImporting else { return "Wait for the current import to finish." }
+        isImporting = true
+        defer { isImporting = false; importProgress = "" }
+        var added = 0, existing = 0, failed = 0
+        for url in urls {
+            guard canReceiveFiles, !Task.isCancelled else { break }
+            importProgress = "Restoring \(url.lastPathComponent)"
+            do {
+                let result = try await importer.importFile(url)
+                if result.isDuplicate { existing += 1 }
+                else { added += 1; inboxDidImport(result) }
+            } catch { failed += 1 }
+        }
+        collections = (try? repository?.collections()) ?? collections
+        refreshProcessingOverview()
+        refreshTextSearch()
+        syncNow()
+        return "Restored \(added) · Already in library \(existing) · Failed \(failed)"
+    }
+
+    func refreshPortableMetadata(_ urls: [URL], options: FilingOptions) async -> String {
+        guard let repository, canReceiveFiles, options.storage != .database else { return "Writing metadata is off." }
+        var updated = 0, skipped = 0
+        for file in urls {
+            guard canReceiveFiles, !Task.isCancelled else { break }
+            do {
+                try InboxFiles.requireExternal(file, archive: storage.root)
+                let digest = try await MetadataRecovery.identity(file)
+                guard let document = try repository.matching(hash: digest), document.trashedAt == nil else { skipped += 1; continue }
+                try await MetadataRecovery.refresh(file, from: document, options: options)
+                updated += 1
+            } catch { skipped += 1 }
+        }
+        return "Verified or updated \(updated) · Skipped \(skipped)"
+    }
+
+    func openInboxFolder() {
+        guard let url = inboxFolderURL else { return }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        NSWorkspace.shared.open(url)
+    }
+    private func updateFolderAccess() {
+        if canReceiveFiles {
+            inboxFolder?.start()
+            sharedInbox?.start()
+        } else {
+            inboxFolder?.stop()
+            sharedInbox?.stop()
         }
     }
-    func checkInboxFolder() { Task { await inboxFolder?.scan() } }
-    private func refreshInboxFolderState() {
-        inboxFolderURL = inboxFolder?.url; inboxFolderStatus = inboxFolder?.status ?? ""
+    private func startFolders(_ importer: DocumentImporter) {
+        let allowed = { [weak self] in self?.canReceiveFiles == true }
+        inboxFolder = InboxFolder(importer: importer, defaults: isolatedDefaults ?? .standard, waitForAnalysis: true,
+                                  startWorkers: { [weak self] in self?.processor?.start(); self?.intelligenceProcessor?.start() },
+                                  canImport: allowed,
+                                  onImported: { [weak self] in self?.inboxDidImport($0) })
+        // A Share extension drop has no target archive. Keep it out of other people's households.
+        if isolatedDefaults == nil, !isSharedArchive, let folder = ShareDropbox.folder {
+            sharedInbox = InboxFolder(importer: importer, fixedFolder: folder, canImport: allowed,
+                                      onImported: { [weak self] in self?.inboxDidImport($0) })
+            shareObserver = DistributedNotificationCenter.default().addObserver(forName: ShareDropbox.notification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in await self?.sharedInbox?.scan() }
+            }
+        }
+        updateFolderAccess()
+    }
+    func checkInboxFolder() {
+        guard canReceiveFiles else { return }
+        Task { await inboxFolder?.scan(retry: true) }
     }
     /// Background imports update the lists but never move the owner's selection or view.
     private func inboxDidImport(_ result: ImportResult) {
         guard !result.isDuplicate else { return }
-        if let snapshot = try? repository?.processingJob(result.document.id)?.snapshot { processing[result.document.id] = snapshot }
+        collections = (try? repository?.collections()) ?? collections
+        if let snapshot = try? repository?.processingJob(result.document.id)?.snapshot {
+            processing[result.document.id] = snapshot
+        }
         if processingEnabled { processor?.start(); intelligenceProcessor?.start() }
         refreshProcessingOverview()
         refreshTextSearch(resetLimit: false)
@@ -412,6 +521,7 @@ final class LibraryStore {
         catch { errorMessage = error.localizedDescription }
     }
     private func allowCloudEdit() -> Bool {
+        guard isReady, !isLoading, !switchingArchive else { return false }
         guard !cloudReadOnly, !cloudAccessSuspended else { errorMessage = "This household is read-only or access is paused."; return false }
         return true
     }
@@ -420,9 +530,10 @@ final class LibraryStore {
     var activeProcessing: ProcessingSnapshot? { processing.values.first { $0.state.isActive } }
     var visibleDocuments: [HouseholdDocument] { documents }
     private func refreshProcessingOverview() {
-        guard let overview = try? repository?.processingOverview(ids: documents.map(\.id)) else { return }
+        let ids = documents.map(\.id) + [selection, inboxFolder?.lastArrival?.id].compactMap { $0 }
+        guard let overview = try? repository?.processingOverview(ids: ids) else { return }
         processing = overview.snapshots
-        analysis = (try? repository?.analysisSnapshots(documents.map(\.id) + [selection].compactMap { $0 })) ?? [:]
+        analysis = (try? repository?.analysisSnapshots(ids)) ?? [:]
         readByModel = Set(((try? repository?.modelReadPages()) ?? [:]).compactMap { UUID(uuidString: $0.key) })
         pendingProcessingCount = overview.pending
     }
@@ -432,14 +543,24 @@ final class LibraryStore {
         guard destination != .overview else { if selectedDocument == nil, selectedIDs.count <= 1 { selectedIDs = [] }; return }
         if !isSearchingText && selectedIDs.count <= 1 && selectedDocument == nil { selection = visibleDocuments.first?.id }
     }
+    // A window disappearing must not cancel recovery, archive resolution or the intake loop.
+    func beginOpening() {
+        guard !isReady, !isLoading, !switchingArchive else { return }
+        Task { await start() }
+    }
     func start() async {
-        guard !isReady, !isLoading else { return }
+        guard !isReady, !isLoading, !switchingArchive else { return }
         isLoading = true
         startupError = nil
         defer { isLoading = false }
         do {
             try await storage.prepare()
             let repository = try ArchiveRepository(root: storage.root)
+            if let binding = try repository.cloudBinding(), binding.0.shared {
+                isSharedArchive = true
+                cloudAccessSuspended = true
+                cloudReadOnly = true
+            }
             let importer = DocumentImporter(repository: repository, storage: storage)
             self.repository = repository
             self.importer = importer
@@ -482,21 +603,19 @@ final class LibraryStore {
             refreshTextSearch()
             await waitForSearch()
             reconcileSelection()
-            if let binding = try repository.cloudBinding(), binding.0.shared { cloudAccessSuspended = true; cloudReadOnly = true }
-            if isThisMacArchive { ArchiveCopies.retire(duplicatesOf: repository, under: storage.root) }
-            await resolveArchive()
+            if isThisMacArchive { await ArchiveCopies.retire(duplicatesOf: repository, under: storage.root) }
+            guard !switchingArchive else { return }
+            if processingEnabled && isolatedDefaults == nil { await resolveArchive() }
+            guard !switchingArchive else { return }
+            isLoading = false
             if processingEnabled && !cloudReadOnly && !cloudAccessSuspended {
                 processor?.start(); processUnprocessedRemote(); intelligenceProcessor?.start()
             }
-            // Test stores run with processing off and must never see the owner's inbox folder.
-            if processingEnabled {
-                inboxFolder = InboxFolder(importer: importer, onImported: { [weak self] in self?.inboxDidImport($0) },
-                                          onChange: { [weak self] in self?.refreshInboxFolderState() })
-                refreshInboxFolderState()
-                if !cloudReadOnly && !cloudAccessSuspended { inboxFolder?.start() }
-                startSharedInbox(importer)
-            }
-        } catch { startupError = error.localizedDescription }
+            if processingEnabled { startFolders(importer) }
+        } catch {
+            isReady = false
+            startupError = error.localizedDescription
+        }
     }
 
     func binding(for document: HouseholdDocument) -> Binding<HouseholdDocument> {
@@ -557,7 +676,7 @@ final class LibraryStore {
     /// Irreversible: removes documents in Trash from this Mac and, once synced, from iCloud and
     /// every other Mac. The views confirm before calling this.
     func deletePermanently(_ ids: [UUID]) {
-        guard let repository, !ids.isEmpty else { return }
+        guard allowCloudEdit(), let repository, !ids.isEmpty else { return }
         do { try repository.permanentlyDelete(ids) }
         catch { errorMessage = "The documents could not be deleted.\n\n\(error.localizedDescription)"; return }
         if !selectedIDs.isDisjoint(with: ids) { selectedIDs.subtract(ids); selectedOverride = nil }
@@ -647,8 +766,9 @@ final class LibraryStore {
     }
     func enqueueImports(_ urls: [URL]) {
         guard allowCloudEdit() else { return }
-        guard isReady, let importer, !urls.isEmpty else { return }
-        pendingURLs.append(contentsOf: urls)
+        guard canReceiveFiles, let importer, !urls.isEmpty else { return }
+        pendingURLs.append(contentsOf: urls.filter { $0.pathExtension.lowercased() != "xmp" })
+        guard !pendingURLs.isEmpty else { return }
         guard !isImporting else { return }
         isImporting = true
         importReport = nil
@@ -667,9 +787,8 @@ final class LibraryStore {
                         if let snapshot = try repository?.processingJob(result.document.id)?.snapshot { processing[result.document.id] = snapshot }
                         if processingEnabled { processor?.start(); intelligenceProcessor?.start() }
                         report.imported += 1
-                        // Imports always appear in Inbox until manually reviewed; no AI is implied.
-                        destination = .inbox
-                        search = ""
+                        // Direct imports open for review. Folder arrivals leave the current view alone.
+                        showInbox()
                         selectedOverride = result.document
                         selection = result.document.id
                     }
@@ -678,6 +797,7 @@ final class LibraryStore {
                 }
             }
             refreshProcessingOverview()
+            collections = (try? repository?.collections()) ?? collections
             refreshTextSearch()
             isImporting = false
             syncNow()
@@ -765,7 +885,7 @@ final class LibraryStore {
     /// Imports a paperless-ngx `document_exporter` folder: each original through the normal importer
     /// (duplicates are skipped by fingerprint), then its paperless details. See `applyPaperless`.
     func importPaperless() {
-        guard allowCloudEdit(), let importer, let repository, paperlessProgress == nil else { return }
+        guard canReceiveFiles, let importer, let repository, paperlessProgress == nil else { return }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false
         panel.prompt = "Import"
@@ -803,24 +923,20 @@ final class LibraryStore {
     // MARK: Organize Inbox (batch)
 
     func refreshOrganizeItems() { organizeItems = (try? repository?.inboxBatchItems()) ?? [] }
-    func suggestForAllInbox() {
-        guard allowCloudEdit(), let repository else { return }
-        do {
-            try repository.requestAnalyses(organizeItems.map(\.id))
-            refreshOrganizeItems(); refreshProcessingOverview()
-            if processingEnabled { intelligenceProcessor?.start() }
-        } catch { errorMessage = "Suggestions could not be requested.\n\n\(error.localizedDescription)" }
-    }
     /// Accepts each chosen document's suggestion with its collection; one failure doesn't stop the rest.
-    func applyOrganize(_ choices: [UUID: String]) {
+    func applyOrganize(_ choices: [(item: InboxBatchItem, collection: String)]) {
         guard allowCloudEdit(), let repository else { return }
+        let current: [UUID: InboxBatchItem]
+        do { current = Dictionary(uniqueKeysWithValues: try repository.inboxBatchItems().map { ($0.id, $0) }) }
+        catch { errorMessage = "Couldn’t verify the Inbox. No changes were made."; return }
         var failed = 0
-        for (id, collection) in choices {
-            do { try repository.acceptSuggestion(id, collection: collection) } catch { failed += 1 }
+        for (item, collection) in choices {
+            guard current[item.id] == item else { failed += 1; continue }
+            do { try repository.acceptSuggestion(item.id, collection: collection) } catch { failed += 1 }
         }
         let done = choices.count - failed
         lastImportMessage = "Organized \(done) \(done == 1 ? "document" : "documents")"
-        if failed > 0 { errorMessage = "\(failed) \(failed == 1 ? "document" : "documents") couldn’t be organized and stayed in Inbox." }
+        if failed > 0 { errorMessage = "\(failed) \(failed == 1 ? "document" : "documents") changed or couldn’t be saved. Check Inbox before trying again." }
         selectedOverride = nil
         refreshTextSearch(resetLimit: false); refreshProcessingOverview(); refreshOrganizeItems(); syncNow()
     }
@@ -830,12 +946,22 @@ final class LibraryStore {
     /// Present only while browsing Inbox, where each decision removes the document from the list.
     func inboxReview(for id: UUID) -> InboxReview? {
         // While the list reloads it still holds the previous view's documents, so wait for it.
-        guard destination == .inbox, search.isEmpty, !isSearchingText,
+        guard destination == .inbox, search.isEmpty, !isSearchingText, canReceiveFiles,
               let index = documents.firstIndex(where: { $0.id == id }) else { return nil }
         let before = index > 0 ? documents[index - 1].id : nil
         let after = index + 1 < documents.count ? documents[index + 1].id : nil
         return InboxReview(position: index + 1, count: totalResults, analysis: analysis[id],
-            accept: { [weak self] in self?.decide(id) { self?.applyAnalysis(id) } },
+            document: documents[index], protectedFields: Set((try? repository?.analysis(id)?.protectedFields) ?? []),
+            accept: { [weak self] in
+                guard let self, self.allowCloudEdit(), let repository = self.repository else { return }
+                do {
+                    try repository.acceptSuggestion(id, collection: nil)
+                    self.decide(id) {
+                        self.refreshTextSearch(resetLimit: false)
+                        self.syncNow()
+                    }
+                } catch { self.errorMessage = error.localizedDescription }
+            },
             file: { [weak self] name in self?.decide(id) {
                 guard var document = try? self?.repository?.document(id) else { return }
                 document.collections.insert(name); document.needsReview = false
@@ -859,7 +985,7 @@ final class LibraryStore {
     }
     func applyAnalysis(_ id: UUID) {
         guard allowCloudEdit() else { return }
-        do { try repository?.acceptAnalysis(id); selectedOverride = try repository?.document(id); refreshTextSearch(resetLimit: false) }
+        do { try repository?.acceptAnalysis(id); selectedOverride = try repository?.document(id); refreshTextSearch(resetLimit: false); syncNow() }
         catch { errorMessage = error.localizedDescription }
     }
     func waitForSearch() async {
@@ -973,7 +1099,7 @@ final class LibraryStore {
     }
 
     func acceptDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard isReady else { return false }
+        guard canReceiveFiles else { return false }
         let supported = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !supported.isEmpty else { return false }
         Task {

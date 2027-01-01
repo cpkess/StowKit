@@ -2,11 +2,17 @@
 import Foundation
 import CryptoKit
 import AppKit
+import CloudKit
 
 /// Explicitly compiled validation runner. Never reads or enables the user's active archive.
 @MainActor enum CloudLiveVerification {
+    private static var running = false
+
     static func run() async {
-        let root = DocumentStorageManager.defaultRoot.appendingPathComponent("CloudValidation/\(UUID())")
+        guard !running else { return }
+        running = true
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("CloudValidation/\(UUID())")
+        var cleanup: (() async throws -> Void)?
         var report: [String] = []
         func record(_ message: String) {
             report.append(message)
@@ -25,7 +31,20 @@ import AppKit
             guard CloudSetup.environment == "Development" else { throw CloudArchiveError.setupRequired }
             #endif
             let a = try ArchiveRepository(root: root.appendingPathComponent("A"))
-            let binding = try await CloudSetup.privateBinding(archiveID: a.archiveID)
+            guard let containerID = CloudSetup.containerID else { throw CloudArchiveError.setupRequired }
+            let container = CKContainer(identifier: containerID)
+            let database = container.privateCloudDatabase
+            let account = try await container.userRecordID().recordName
+            // Keep even an interrupted test out of the product's "StowKit-" archive discovery.
+            let zone = CKRecordZone(zoneName: "StowKitValidation-\(a.archiveID)")
+            _ = try await database.save(zone)
+            cleanup = {
+                guard try await container.userRecordID().recordName == account else { throw CloudArchiveError.accountChanged }
+                _ = try await database.deleteRecordZone(withID: zone.zoneID)
+                record("PASS removed this run’s isolated zone")
+            }
+            let binding = CloudArchiveBinding(containerID: containerID, environment: CloudSetup.environment, accountID: account,
+                archiveID: a.archiveID, zoneName: zone.zoneID.zoneName, ownerName: zone.zoneID.ownerName, shared: false)
             let transport = CloudKitArchiveTransport(binding: binding)
             try await transport.verifyAccount()
             record("PASS \(CloudSetup.environment) account and isolated zone \(binding.zoneName)")
@@ -80,8 +99,13 @@ import AppKit
             try require(try a.document(id)?.summary == received.summary, "Cross-store update did not converge")
             record("PASS second-store edit converges through live CloudKit")
             await ca.stop(); await cb.stop()
-            record("SUCCESS private-cloud smoke test; two-account household sharing remains unverified")
+            try await cleanup?()
+            cleanup = nil
+            record("SUCCESS private-cloud smoke test. Two-account household sharing remains unverified.")
         } catch { record("FAIL \(error.localizedDescription)") }
+        if let cleanup {
+            do { try await cleanup() } catch { record("FAIL test-zone cleanup: \(error.localizedDescription)") }
+        }
         NSApplication.shared.terminate(nil)
     }
 }

@@ -25,10 +25,10 @@ import Foundation
                 job.state = "analyzing"; try repository.save(); onUpdate(id)
                 do {
                     let collections = try repository.collections().map(\.name)
-                    let input = try await reader.analysisInput(document, collections: collections)
-                    let result = try await provider.understand(input)
+                    let input = try await reader.analysisInput(document, collections: collections, byteLimit: provider.inputByteLimit)
+                    let result = try await provider.validatedUnderstanding(input)
                     try Task.checkCancellation()
-                    try repository.finishAnalysis(id, revision: revision, result: UnderstandingPolicy.validated(result, input: input))
+                    try repository.finishAnalysis(id, revision: revision, result: result)
                 } catch is CancellationError {
                     if job.revision == revision && job.state == "analyzing" { job.state = "queued"; try repository.save() }
                     onUpdate(id); return

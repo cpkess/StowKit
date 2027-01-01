@@ -69,6 +69,7 @@ enum FilingRules {
         case .anyWord, .allWords:
             let present = Set(words(text))
             let wanted = words(terms)
+            guard !wanted.isEmpty else { return false }
             return rule.algorithm == .anyWord ? wanted.contains(where: present.contains) : wanted.allSatisfy(present.contains)
         case .phrase:
             return normalized(text).contains(normalized(terms))

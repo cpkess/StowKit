@@ -2,6 +2,7 @@ import XCTest
 import SwiftData
 import CryptoKit
 import CloudKit
+import CoreGraphics
 import SQLite3
 @testable import StowKit
 
@@ -14,6 +15,15 @@ import SQLite3
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
     private func archive(_ name: String, joining id: UUID? = nil) throws -> ArchiveRepository {
         try ArchiveRepository(root: root.appendingPathComponent(name), joiningArchiveID: id)
+    }
+    private func sourcePDF() throws -> URL {
+        let url = root.appendingPathComponent("Scan.pdf")
+        var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+        let consumer = try XCTUnwrap(CGDataConsumer(url: url as CFURL))
+        let context = try XCTUnwrap(CGContext(consumer: consumer, mediaBox: &box, nil))
+        context.beginPDFPage(nil); context.fill(CGRect(x: 50, y: 50, width: 100, height: 30))
+        context.endPDFPage(); context.closePDF()
+        return url
     }
     private func seed(_ repository: ArchiveRepository, name: String, file: String = "scan.pdf", text: String? = nil, unique: String = "") throws -> HouseholdDocument {
         let bytes = Data(("Fictional original bytes for sync integration" + unique).utf8)
@@ -45,6 +55,19 @@ import SQLite3
     }
     private func sync(_ coordinator: CloudSyncCoordinator) async { coordinator.schedule(); await coordinator.waitUntilIdle() }
 
+    func testNewTextUploadsSeparateIdenticalOCRAndReadLegacyPages() throws {
+        let pages = [CloudTextPage(index: 0, text: "Identical line", method: .ocr, readByModel: true)]
+        let a = String(repeating: "a", count: 64), b = String(repeating: "b", count: 64)
+        let data = try CloudTextPage.encode(pages, for: a)
+        XCTAssertNotEqual(data, try CloudTextPage.encode(pages, for: b))
+        XCTAssertEqual(try CloudTextPage.decode(data, for: a).first?.readByModel, true)
+        XCTAssertThrowsError(try CloudTextPage.decode(data, for: b))
+        let legacy = try JSONEncoder().encode(pages)
+        XCTAssertEqual(try CloudTextPage.decode(legacy, for: b).first?.text, "Identical line")
+        struct OldPage: Decodable { let index: Int; let text: String; let method: ExtractionMethod }
+        XCTAssertEqual(try JSONDecoder().decode([OldPage].self, from: data).first?.text, "Identical line")
+    }
+
     func testSecondDeviceReceivesSearchableMetadataWithoutOriginalDownload() async throws {
         let a = try archive("A"), doc = try seed(a, name: "A", text: "Insurance umbrella coverage fictional zebra")
         let b = try archive("B", joining: a.archiveID), server = FakeArchiveCloud()
@@ -64,6 +87,22 @@ import SQLite3
         let local = try await storage.localOriginal(for: received)
         XCTAssertEqual(try Data(contentsOf: local), Data("Fictional original bytes for sync integration".utf8))
         XCTAssertEqual(try b.collections().count, 12)
+    }
+    func testModelReadWarningsFollowSyncedPagesAndClearAfterFreshOCR() async throws {
+        let a = try archive("A"), doc = try seed(a, name: "A")
+        let b = try archive("B", joining: a.archiveID), server = FakeArchiveCloud()
+        let (ca, _, _) = try await coordinator(a, name: "A", server: server)
+        let (cb, _, _) = try await coordinator(b, name: "B", server: server)
+        for readByModel in [true, false] {
+            if !readByModel { _ = try a.retryProcessing(doc.id, restart: true) }
+            _ = try a.setPageCount(doc.id, count: 1)
+            _ = try a.savePage(doc.id, index: 0, result: .init(text: "Fictional text", method: .ocr, readByModel: readByModel))
+            _ = try a.setProcessingState(doc.id, .complete)
+            await sync(ca)
+            await sync(cb)
+            let received = try XCTUnwrap(b.matching(hash: doc.contentHash))
+            XCTAssertEqual(b.wasReadByModel(received.id), readByModel)
+        }
     }
     func testSecondMacProcessesADocumentThatArrivedUnprocessed() async throws {
         let a = try archive("A"), doc = try seed(a, name: "A", text: "Fictional patient authorization form")
@@ -357,6 +396,56 @@ import SQLite3
         XCTAssertGreaterThan(after.derived, 0, "text, thumbnail, and database remain")
     }
 
+    func testDuplicateRestoresEvictedVerifiedOriginalWhileOffline() async throws {
+        let a = try archive("A"), source = try sourcePDF(), server = FakeArchiveCloud()
+        let (ca, storage, _) = try await coordinator(a, name: "A", server: server)
+        try a.bindCloud(CloudArchiveBinding(containerID: "iCloud.test", environment: "Development",
+            accountID: "account", archiveID: a.archiveID, zoneName: "zone", ownerName: "owner", shared: false))
+        let importer = DocumentImporter(repository: a, storage: storage)
+        let document = try await importer.importFile(source).document
+        _ = try a.setPageCount(document.id, count: 1)
+        _ = try a.savePage(document.id, index: 0, result: .init(text: "Fictional scan", method: .embedded))
+        try a.setProcessingState(document.id, .complete)
+        await sync(ca)
+        _ = try await ThumbnailService(storage: storage).thumbnail(for: document)
+        try await storage.evictOriginal(document, facts: a.evictionFacts(document.id))
+        await storage.setCloudTransport(nil)
+
+        let result = try await importer.importFile(source)
+        let original = try storage.originalURL(for: document.relativePath)
+        XCTAssertTrue(result.isDuplicate)
+        XCTAssertEqual(result.document.id, document.id)
+        XCTAssertEqual(try a.documentCount(), 1)
+        XCTAssertEqual(try Data(contentsOf: original), try Data(contentsOf: source))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: original.path)[.posixPermissions] as? Int, 0o400)
+        let pending = try await storage.pendingReceipts()
+        XCTAssertTrue(pending.receipts.isEmpty)
+    }
+
+    func testRemoteOnlyDuplicateRequiresVerifiedCloudBytes() async throws {
+        let a = try archive("A"), b = try archive("B", joining: a.archiveID), server = FakeArchiveCloud()
+        let (ca, storageA, _) = try await coordinator(a, name: "A", server: server)
+        let (cb, storageB, _) = try await coordinator(b, name: "B", server: server)
+        let source = try sourcePDF()
+        let document = try await DocumentImporter(repository: a, storage: storageA).importFile(source).document
+        await sync(ca); await sync(cb)
+        let remote = try XCTUnwrap(b.matching(hash: document.contentHash))
+        let original = try storageB.originalURL(for: remote.relativePath)
+        let importer = DocumentImporter(repository: b, storage: storageB)
+        await server.corruptOriginal(document.contentHash)
+        do { _ = try await importer.importFile(source); XCTFail("A corrupt download must not be trusted") }
+        catch { XCTAssertEqual(error as? CloudArchiveError, .corruptAsset) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+        let pending = try await storageB.pendingReceipts()
+        XCTAssertEqual(pending.receipts.count, 1)
+
+        try await server.uploadOriginal(document, url: source)
+        let recovered = try await importer.recover()
+        XCTAssertEqual(recovered, 1)
+        XCTAssertEqual(try b.documentCount(), 1)
+        XCTAssertEqual(try Data(contentsOf: original), try Data(contentsOf: source))
+    }
+
     // MARK: Permanent deletion
 
     private func trash(_ repository: ArchiveRepository, _ id: UUID) throws {
@@ -372,6 +461,57 @@ import SQLite3
         XCTAssertThrowsError(try a.permanentlyDelete([doc.id])) { XCTAssertEqual($0 as? ArchiveRepository.DeletionError, .notInTrash) }
         XCTAssertNotNil(try a.document(doc.id), "a refused deletion changes nothing")
         XCTAssertTrue(try a.pendingFilePurges().isEmpty)
+    }
+
+    func testKnownDeletionBlocksReimportOnOwnerAndNewMacWithoutConsumingSource() async throws {
+        let a = try archive("A"), source = try sourcePDF(), server = FakeArchiveCloud()
+        let bytes = try Data(contentsOf: source)
+        let (ca, storageA, _) = try await coordinator(a, name: "A", server: server)
+        let owner = DocumentImporter(repository: a, storage: storageA)
+        let document = try await owner.importFile(source).document
+        await sync(ca)
+        try trash(a, document.id); try a.permanentlyDelete([document.id])
+        do { _ = try await owner.importFile(source); XCTFail("Local deletion must block reimport before sync") }
+        catch { XCTAssertEqual(error as? ArchiveRepository.DeletionError, .previouslyDeleted) }
+        await sync(ca)
+
+        // B receives only a tombstone, without any previous document or original.
+        let b = try archive("B", joining: a.archiveID)
+        let (cb, storageB, _) = try await coordinator(b, name: "B", server: server)
+        await sync(cb)
+        let late = CloudTextHead(originalHash: document.contentHash, blobHash: String(repeating: "a", count: 64), size: 100)
+        try b.queueTextDownload(late)
+        XCTAssertTrue(try b.pendingTextDownloads().isEmpty)
+        let newMac = DocumentImporter(repository: try archive("B"), storage: storageB)
+        for importer in [owner, newMac] {
+            do { _ = try await importer.importFile(source); XCTFail("A known deletion must never report a successful import") }
+            catch {
+                XCTAssertEqual(error as? ArchiveRepository.DeletionError, .previouslyDeleted)
+                XCTAssertTrue(error.localizedDescription.contains("permanently deleted"))
+            }
+            XCTAssertEqual(try importer.repository.documentCount(), 0)
+            XCTAssertTrue(try importer.repository.pendingSyncOperations().isEmpty)
+            XCTAssertEqual(try Data(contentsOf: source), bytes)
+            let pending = try await importer.storage.pendingReceipts()
+            XCTAssertTrue(pending.receipts.isEmpty)
+        }
+        let uploaded = await server.hasOriginal(document.contentHash)
+        XCTAssertFalse(uploaded)
+    }
+
+    func testLegacyDeletionPreventsRecoveryFromResurrectingAnOriginal() async throws {
+        let a = try archive("A")
+        let storage = DocumentStorageManager(root: root.appendingPathComponent("A"))
+        let receipt = try await storage.stage(sourcePDF())
+        // Before the hash index, a local tombstone had an unrelated UUID as its only key.
+        try a.journalTombstone(documentID: UUID(), contentHash: receipt.contentHash)
+        try a.save()
+        let importer = DocumentImporter(repository: a, storage: storage)
+        do { _ = try await importer.recover(); XCTFail("A deleted original must not be restored silently") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("permanently deleted")) }
+        XCTAssertEqual(try a.documentCount(), 0)
+        let pending = try await storage.pendingReceipts()
+        XCTAssertEqual(pending.receipts.map(\.id), [receipt.id], "Keep the recovery copy for inspection")
     }
 
     func testPermanentDeleteRemovesDocumentHereInICloudAndOnOtherMacs() async throws {
@@ -510,7 +650,7 @@ private actor FakeArchiveCloud: ArchiveCloudTransport {
         try data.write(to: url, options: .atomic)
     }
     func uploadText(_ document: HouseholdDocument, pages: [CloudTextPage]) async throws {
-        let data = try JSONEncoder().encode(pages)
+        let data = try CloudTextPage.encode(pages, for: document.contentHash)
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         text[hash] = pages
         let head = CloudTextHead(originalHash: document.contentHash, blobHash: hash, size: Int64(data.count))

@@ -1,125 +1,312 @@
 import Foundation
-import UniformTypeIdentifiers
+import Observation
 
-/// A folder StowKit takes documents from, like paperless-ngx's consume folder. Pointed at a folder
-/// in iCloud Drive, it is how a phone adds to the archive today: save a scan there from Files, and
-/// whichever Mac is running StowKit imports it and moves the file to the Trash.
-@MainActor final class InboxFolder {
+/// One processing Mac chooses the folder. Only that Mac and that archive remember its access.
+@MainActor @Observable final class InboxFolder {
     static let bookmarkKey = "StowKitInboxFolderBookmark"
     private(set) var url: URL?
     private(set) var status = ""
-    /// Injected so tests never read or erase the owner's real folder: the hosted test runner
-    /// shares the app's container, and therefore its standard defaults.
+    private(set) var scanning = false
+    private(set) var paused = false
+    private(set) var issues: [String: String] = [:]
+    private(set) var lastArrival: (id: UUID, name: String, duplicate: Bool, date: Date)?
+    private(set) var needsReconnect = false
+    private(set) var customProcessedFolder: URL?
+    private(set) var needsProcessedReconnect = false
+    var processedFolder: URL? {
+        guard !staging, let url, !needsProcessedReconnect else { return nil }
+        return customProcessedFolder ?? InboxFiles.defaultProcessedFolder(in: url)
+    }
+    private(set) var filing = FilingOptions()
+    private(set) var refiling: LibraryRefiling?
+    private let waitForAnalysis: Bool
+    private var processedKey: String { key + ".processed" }
     private let defaults: UserDefaults
+    private let key: String
     private let importer: DocumentImporter
     private let onImported: (ImportResult) -> Void
-    private let onChange: () -> Void
-    private var loop: Task<Void, Never>?
-    private var scanning = false
-    /// Files that failed, by path and modification date, so a bad file isn't retried every scan
-    /// but a replaced one is.
-    private var failed: [String: Date] = [:]
-    /// The Share extension's drop folder holds StowKit's own staging copies, so imported files
-    /// are deleted there; a folder the owner chose gets its files moved to the Trash instead.
-    private let removesImported: Bool
-
-    init(importer: DocumentImporter, defaults: UserDefaults = .standard,
-         onImported: @escaping (ImportResult) -> Void, onChange: @escaping () -> Void) {
-        self.importer = importer; self.defaults = defaults; self.onImported = onImported; self.onChange = onChange
-        removesImported = false
-        url = resolveBookmark()
+    private let canImport: () -> Bool
+    private let staging: Bool
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var activeScan: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
+    private struct Failure {
+        let stamp: InboxFiles.Stamp
+        let retry: Date
+        let message: String
     }
-    /// A folder StowKit owns (the Share extension's drop folder): no bookmark, nothing remembered.
-    init(importer: DocumentImporter, fixedFolder: URL, onImported: @escaping (ImportResult) -> Void, onChange: @escaping () -> Void) {
-        self.importer = importer; defaults = UserDefaults(suiteName: "StowKitUnused") ?? .standard
-        self.onImported = onImported; self.onChange = onChange
-        removesImported = true
+    @ObservationIgnored private var failures: [String: Failure] = [:]
+
+    init(importer: DocumentImporter, defaults: UserDefaults = .standard, waitForAnalysis: Bool = false,
+         startWorkers: @escaping () -> Void = {}, canImport: @escaping () -> Bool = { true }, onImported: @escaping (ImportResult) -> Void) {
+        self.importer = importer
+        self.defaults = defaults
+        self.onImported = onImported
+        self.canImport = canImport
+        self.waitForAnalysis = waitForAnalysis
+        staging = false
+        key = "\(Self.bookmarkKey).\(importer.repository.archiveID)"
+        if let data = defaults.data(forKey: key + ".filing") {
+            filing = (try? JSONDecoder().decode(FilingOptions.self, from: data)) ?? FilingOptions(storage: .database)
+        } else if defaults.data(forKey: key) != nil {
+            // Do not silently publish metadata into an existing, possibly shared destination.
+            filing = FilingOptions(storage: .database, byCollection: false)
+        }
+        paused = defaults.bool(forKey: key + ".paused")
+        url = resolveBookmark(key)
+        restoreProcessedFolder()
+        refiling = LibraryRefiling(owner: self, importer: importer, defaults: defaults, key: key,
+                                  allowed: canImport, startWorkers: startWorkers)
+        // An old global bookmark doesn't say which library should receive its files.
+        needsReconnect = url == nil && (defaults.data(forKey: key) != nil || defaults.data(forKey: Self.bookmarkKey) != nil)
+    }
+
+    /// Only the Share extension's own staging copies may be removed after a successful import.
+    init(importer: DocumentImporter, fixedFolder: URL, canImport: @escaping () -> Bool = { true },
+         onImported: @escaping (ImportResult) -> Void) {
+        self.importer = importer
+        defaults = .standard
+        key = ""
+        self.canImport = canImport
+        self.onImported = onImported
+        waitForAnalysis = false
+        staging = true
         try? FileManager.default.createDirectory(at: fixedFolder, withIntermediateDirectories: true)
         url = fixedFolder
     }
 
-    func use(_ folder: URL) throws {
+    func configure(_ options: FilingOptions) {
+        guard !staging, canImport(), !scanning, refiling?.blocked != true, let data = try? JSONEncoder().encode(options) else { return }
+        defaults.set(data, forKey: key + ".filing")
+        filing = options
+        failures = [:]
+    }
+
+    func use(_ folder: URL, processed: URL? = nil, options: FilingOptions? = nil) throws {
+        guard !staging, canImport() else { throw CocoaError(.fileWriteNoPermission) }
         let scoped = folder.startAccessingSecurityScopedResource()
         defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
         let bookmark = try folder.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
-        defaults.set(bookmark, forKey: Self.bookmarkKey)
-        url = folder; failed = [:]; status = "Watching \(folder.lastPathComponent)"
+        let output = try processedBookmark(processed, scan: folder)
+        stop()
+        refiling?.reset()
+        configure(options ?? filing)
+        saveProcessedFolder(processed, bookmark: output)
+        defaults.set(bookmark, forKey: key)
+        defaults.removeObject(forKey: Self.bookmarkKey)
+        defaults.removeObject(forKey: key + ".paused")
+        url = folder
+        paused = false
+        needsReconnect = false
+        failures = [:]
+        issues = [:]
+        lastArrival = nil
+        status = "Waiting for the first check"
         start()
     }
-    func stopUsing() {
-        loop?.cancel(); loop = nil
-        defaults.removeObject(forKey: Self.bookmarkKey)
-        url = nil; status = ""; onChange()
+
+    private func processedBookmark(_ folder: URL?, scan: URL) throws -> Data? {
+        guard let folder else { return nil }
+        let access = folder.startAccessingSecurityScopedResource()
+        defer { if access { folder.stopAccessingSecurityScopedResource() } }
+        try InboxFiles.validateDestination(folder, scan: scan, archive: importer.storage.root)
+        return try folder.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
     }
+
+    private func saveProcessedFolder(_ folder: URL?, bookmark: Data?) {
+        if let bookmark { defaults.set(bookmark, forKey: processedKey) }
+        else { defaults.removeObject(forKey: processedKey) }
+        customProcessedFolder = folder
+        needsProcessedReconnect = false
+    }
+
+    private func restoreProcessedFolder() {
+        guard !staging, defaults.object(forKey: processedKey) != nil else { return }
+        customProcessedFolder = resolveBookmark(processedKey)
+        needsProcessedReconnect = customProcessedFolder == nil
+    }
+
+    func setProcessedFolder(_ folder: URL?) throws {
+        guard !staging, let url, canImport() else { throw CocoaError(.fileWriteNoPermission) }
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let bookmark = try processedBookmark(folder, scan: url)
+        stop()
+        refiling?.reset()
+        saveProcessedFolder(folder, bookmark: bookmark)
+        failures = [:]
+        issues = [:]
+        status = "Waiting for the next check"
+        start()
+    }
+
+    func stopUsing() {
+        guard !staging else { return }
+        stop()
+        refiling?.reset()
+        saveProcessedFolder(nil, bookmark: nil)
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: key + ".paused")
+        defaults.removeObject(forKey: Self.bookmarkKey)
+        url = nil
+        needsReconnect = false
+        paused = false
+        lastArrival = nil
+        failures = [:]
+        issues = [:]
+        status = ""
+    }
+
+    func setPaused(_ value: Bool) {
+        guard !staging, url != nil else { return }
+        paused = value
+        defaults.set(value, forKey: key + ".paused")
+        if value { stop() } else { start() }
+    }
+
     func start() {
-        guard url != nil, loop == nil else { return }
+        guard url != nil, loop == nil, !paused, canImport() else { return }
         loop = Task { [weak self] in
-            while !Task.isCancelled {
+            while !Task.isCancelled, self != nil {
                 await self?.scan()
                 do { try await Task.sleep(for: .seconds(30)) } catch { break }
             }
         }
     }
-    func stop() { loop?.cancel(); loop = nil }
+    func stop() {
+        refiling?.cancel()
+        generation += 1
+        loop?.cancel()
+        loop = nil
+        activeScan?.cancel()
+        activeScan = nil
+        scanning = false
+    }
 
-    func scan() async {
-        guard let url, !scanning else { return }
-        scanning = true; defer { scanning = false; onChange() }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let listing: [URL]
-        do { listing = try Self.candidates(in: url) }
-        catch { status = "Can’t read \(url.lastPathComponent): \(error.localizedDescription)"; return }
-        var imported = 0, waiting = 0
-        for file in listing {
-            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            if failed[file.path] == modified { continue }
-            guard Self.isDownloaded(file) else {
-                try? FileManager.default.startDownloadingUbiquitousItem(at: file); waiting += 1; continue
+    func scan(retry: Bool = false) async {
+        guard let url, !scanning, refiling?.blocked != true, !paused, !Task.isCancelled, canImport() else { return }
+        let current = generation
+        scanning = true
+        let run = Task { await self.performScan(url, generation: current, retry: retry) }
+        activeScan = run
+        await run.value
+        if current == generation {
+            activeScan = nil
+            scanning = false
+            refiling?.resume()
+        }
+    }
+
+    private func performScan(_ folder: URL, generation current: Int, retry: Bool) async {
+        let scoped = folder.startAccessingSecurityScopedResource()
+        defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+        func allowed() -> Bool { generation == current && !Task.isCancelled && canImport() }
+        let listing: InboxFiles.Listing
+        do {
+            listing = try await InboxFiles.list(folder)
+            // Share writes are atomic. For user files, sample the whole batch again after a quiet interval.
+            if !staging && !listing.ready.isEmpty { try await Task.sleep(for: .seconds(1)) }
+        } catch {
+            guard allowed() else { return }
+            status = "Can’t read this folder"
+            issues = [folder.lastPathComponent: error.localizedDescription]
+            return
+        }
+        guard allowed() else { return }
+        // Refresh a renamed or reconnected destination before moving any sources.
+        // Never fall back to the scan folder when a custom bookmark is unavailable.
+        if !listing.ready.isEmpty { restoreProcessedFolder() }
+        var imported = 0, duplicates = 0, changing = 0
+        var problems = listing.issues
+        let present = Set(listing.ready.map { $0.0.lastPathComponent })
+        failures = failures.filter { present.contains($0.key) }
+        for (file, stamp) in listing.ready {
+            guard allowed() else { return }
+            let name = file.lastPathComponent
+            if !retry, let failure = failures[name], failure.stamp == stamp, failure.retry > Date() {
+                problems[name] = failure.message
+                continue
             }
+            guard await InboxFiles.isStable(file, since: stamp) else { changing += 1; continue }
+            guard allowed() else { return }
+            var committed = false
             do {
                 let result = try await importer.importFile(file)
-                // The original is verified into the archive (or already there), so the inbox
-                // copy is surplus. Trash, not delete: it stays recoverable.
-                if removesImported { try FileManager.default.removeItem(at: file) }
-                else { try FileManager.default.trashItem(at: file, resultingItemURL: nil) }
-                if !result.isDuplicate { imported += 1 }
-                failed[file.path] = nil
-                onImported(result)
+                // Pausing a folder only pauses intake. A copy committed during the pause
+                // still needs its processing jobs, even when the source can no longer move.
+                if canImport() { onImported(result) }
+                guard allowed() else { return }
+                if result.document.trashedAt != nil {
+                    let message = "Already in StowKit Trash. Restore it there or move this file out of the folder."
+                    failures[name] = Failure(stamp: stamp, retry: Date().addingTimeInterval(300), message: message)
+                    problems[name] = message
+                    continue
+                }
+                committed = true
+                if result.isDuplicate { duplicates += 1 } else { imported += 1 }
+                lastArrival = (result.document.id, name, result.isDuplicate, Date())
+                guard allowed() else { return }
+                guard !needsProcessedReconnect else { throw InboxFiles.DestinationError.unavailable }
+                var final = result.document
+                let needsDetails = waitForAnalysis && (filing.byCollection || filing.storage != .database)
+                let minimal = needsDetails && !filing.includeProtected ? await InboxFiles.protectedPDF(file) : false
+                if needsDetails && !minimal {
+                    status = "Reading \(name) before filing…"
+                    let deadline = ContinuousClock.now.advanced(by: .seconds(90))
+                    while allowed() {
+                        let state = try importer.repository.analysis(final.id)?.state
+                        let reading = try importer.repository.processingJob(final.id)?.state
+                        if !["queued", "waitingText", "analyzing"].contains(state ?? "") ||
+                            reading == "failed" || reading == "paused" || reading == "remote" { break }
+                        if ContinuousClock.now >= deadline {
+                            throw MetadataError.pending
+                        }
+                        try await Task.sleep(for: .milliseconds(250))
+                    }
+                    guard allowed(), let updated = try importer.repository.document(final.id), updated.trashedAt == nil else {
+                        throw ArchiveError.missingRecord
+                    }
+                    final = updated
+                }
+                let destination: InboxFiles.Destination = staging ? .shareStaging :
+                    .processed(custom: customProcessedFolder, archive: importer.storage.root, document: final, options: filing)
+                if let filed = try await InboxFiles.finish(file, stamp: stamp, matching: result.sourceHash ?? final.contentHash,
+                                                           destination: destination), allowed() {
+                    refiling?.track(filed, document: final.id)
+                }
+                guard allowed() else { return }
+                failures[name] = nil
             } catch {
-                failed[file.path] = modified
+                guard allowed() else { return }
+                let message = committed ? "Archived, but filing needs attention. \(error.localizedDescription)" : error.localizedDescription
+                failures[name] = Failure(stamp: stamp, retry: Date().addingTimeInterval(300), message: message)
+                problems[name] = message
             }
         }
+        guard allowed() else { return }
+        issues = problems
         var parts = ["Checked \(Date().formatted(date: .omitted, time: .shortened))"]
         if imported > 0 { parts.append("imported \(imported)") }
-        if waiting > 0 { parts.append("\(waiting) downloading from iCloud") }
-        if !failed.isEmpty { parts.append("\(failed.count) couldn’t be imported and were left in the folder") }
+        if duplicates > 0 { parts.append("\(duplicates) already archived") }
+        if listing.waiting > 0 { parts.append("\(listing.waiting) downloading from iCloud") }
+        if changing > 0 { parts.append("\(changing) still saving") }
+        if !issues.isEmpty { parts.append("\(issues.count) need attention") }
         status = parts.joined(separator: " · ")
     }
 
-    /// Supported documents directly inside the folder. Subfolders and hidden files are skipped,
-    /// so a phone app's temporary files are never taken mid-write.
-    nonisolated static func candidates(in folder: URL) throws -> [URL] {
-        try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants])
-            .filter { file in
-                guard (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-                      let type = UTType(filenameExtension: file.pathExtension) else { return false }
-                return DocumentStorageManager.supportedTypes.contains { type.conforms(to: $0) }
-            }
-            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-    }
-    nonisolated static func isDownloaded(_ file: URL) -> Bool {
-        let values = try? file.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
-        guard values?.isUbiquitousItem == true else { return true }
-        return values?.ubiquitousItemDownloadingStatus == .current
-    }
-    private func resolveBookmark() -> URL? {
-        guard let data = defaults.data(forKey: Self.bookmarkKey) else { return nil }
+    nonisolated static func candidates(in folder: URL) throws -> [URL] { try InboxFiles.candidates(in: folder) }
+
+    private func resolveBookmark(_ key: String) -> URL? {
+        guard let data = defaults.data(forKey: key) else { return nil }
         var stale = false
-        guard let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
-        if stale, let fresh = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
-            defaults.set(fresh, forKey: Self.bookmarkKey)
+        guard let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                                 relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        if stale {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let fresh = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
+                defaults.set(fresh, forKey: key)
+            }
         }
         return url
     }

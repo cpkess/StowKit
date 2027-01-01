@@ -7,8 +7,12 @@ import Sparkle
 /// replace itself with an official one.
 @MainActor @Observable final class Updater {
     static var isConfigured: Bool {
+#if STOWKIT_LIVE_VERIFICATION || STOWKIT_ARCHIVE_MAINTENANCE
+        false
+#else
         Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil && Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") != nil
             && NSClassFromString("XCTestCase") == nil
+#endif
     }
     private(set) var canCheck = false
     @ObservationIgnored private let controller: SPUStandardUpdaterController?

@@ -23,235 +23,259 @@ struct LibraryView: View {
             }
         } else { archiveBody }
     }
-    private var archiveBody: some View {
-        NavigationSplitView {
-            List(selection: $library.destination) {
-                Section {
-                    Label("Overview", systemImage: "square.grid.2x2").tag(LibraryDestination.overview)
-                    Label("Inbox", systemImage: "tray")
-                        .badge(library.inboxCount)
-                        .tag(LibraryDestination.inbox)
-                    Label("Recent", systemImage: "clock").tag(LibraryDestination.recent)
-                    Label("Favorites", systemImage: "star").tag(LibraryDestination.favorites)
-                    Button { library.showUpcoming() } label: { Label("Upcoming", systemImage: "calendar.badge.clock") }
-                        .buttonStyle(.plain).help("Overdue, or due or expiring within 90 days")
-                }
+    private var sidebar: some View {
+        List(selection: Binding(get: { library.destination }, set: { library.navigate(to: $0) })) {
+            Section {
+                Label("Overview", systemImage: "square.grid.2x2").tag(LibraryDestination.overview)
+                Label("Inbox", systemImage: "tray")
+                    .badge(library.inboxCount)
+                    .tag(LibraryDestination.inbox)
+                Label("Recent", systemImage: "clock").tag(LibraryDestination.recent)
+                Label("Favorites", systemImage: "star").tag(LibraryDestination.favorites)
+                Button { library.showUpcoming() } label: { Label("Upcoming", systemImage: "calendar.badge.clock") }
+                    .buttonStyle(.plain).help("Overdue, or due or expiring within 90 days")
+            }
+            if library.statistics.documents > 0 || library.collections.count > LibraryCollection.defaults.count {
                 Section("Collections") {
                     ForEach(library.collections) { collection in
                         Label(collection.name, systemImage: collection.symbol)
                             .tag(LibraryDestination.collection(collection.name))
                     }
                 }
-                SidebarExtras(library: library)
-                Section {
-                    Label("Trash", systemImage: "trash").badge(library.trashCount).tag(LibraryDestination.trash)
-                }
             }
-            .listStyle(.sidebar)
-            .navigationTitle("StowKit")
-            .navigationSplitViewColumnWidth(min: 180, ideal: 205, max: 260)
-            .safeAreaInset(edge: .bottom) {
-                // The sidebar scrolls under this strip, so it needs its own background: without one,
-                // tag rows show through the archive status.
-                VStack(spacing: 0) {
-                    Divider()
-                    HStack {
-                        SyncStatusButton(library: library)
-                        Spacer()
-                        Button { showCollectionSheet = true } label: { Image(systemName: "plus") }
-                            .buttonStyle(.borderless).help("New Collection")
-                            .accessibilityLabel("New Collection").disabled(!library.isReady)
-                    }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 10)
-                }.background(.bar)
+            SidebarExtras(library: library)
+            Section {
+                Label("Trash", systemImage: "trash").badge(library.trashCount).tag(LibraryDestination.trash)
             }
-        } content: {
+        }
+        .listStyle(.sidebar)
+        .navigationTitle("StowKit")
+        .navigationSplitViewColumnWidth(min: 180, ideal: 205, max: 260)
+        .safeAreaInset(edge: .bottom) {
+            // The sidebar scrolls under this strip, so it needs its own background: without one,
+            // tag rows show through the archive status.
             VStack(spacing: 0) {
-                HStack(spacing: 7) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField(library.searchIsNarrowed && !library.searchEverywhere
-                              ? "Search \(library.destination?.title ?? "documents")" : "Search every document", text: $library.search)
-                        .textFieldStyle(.plain).focused($searchFocused)
-                        .accessibilityLabel("Search documents")
-                    if !library.search.isEmpty {
-                        Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
-                    }
-                }.padding(9).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 6)).padding(.horizontal, 12).padding(.top, 12)
-                if library.isReady && !library.search.isEmpty && library.searchIsNarrowed {
-                    Picker("Search In", selection: $library.searchEverywhere) {
-                        Text("In \(library.destination?.title ?? "This View")").tag(false)
-                        Text("Everywhere").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12).padding(.top, 8)
-                }
-                Spacer().frame(height: 12)
-                if library.isReady { FilterBar(library: library) }
                 Divider()
-                if let failure = library.startupError {
-                    ContentUnavailableView {
-                        Label("Library Unavailable", systemImage: "externaldrive.badge.exclamationmark")
-                    } description: { Text(failure) } actions: {
-                        Button("Try Again") { Task { await library.start() } }
-                    }.frame(maxHeight: .infinity)
-                } else if !library.isReady {
-                    ProgressView("Opening Library…").frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if library.visibleDocuments.isEmpty && library.isSearchingText {
-                    ProgressView("Searching Document Text…").frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if library.visibleDocuments.isEmpty {
-                    ContentUnavailableView {
-                        Label(library.search.isEmpty ? "No Documents" : "No Results", systemImage: library.search.isEmpty ? "tray" : "magnifyingglass")
-                    } description: {
-                        Text(library.search.isEmpty
-                             ? (library.destination == .trash ? "Documents in Trash stay here until you restore them or delete them permanently." : "Drop PDFs or images here, or import documents to get started.")
-                             : (library.elsewhereCount > 0
-                                ? "Nothing in \(library.destination?.title ?? "this view"). \(library.elsewhereCount) elsewhere in the archive."
-                                : "Try a title, sender, tag, or words inside a document."))
-                    } actions: {
-                        if library.search.isEmpty && library.destination != .trash {
-                            Button("Import Documents") { showImporter = true }
-                        }
-                        if !library.search.isEmpty && library.elsewhereCount > 0 {
-                            Button("Search Everywhere (\(library.elsewhereCount))") { library.searchEverything() }
-                        }
-                    }.frame(maxHeight: .infinity)
-                } else {
-                    List(selection: $library.selectedIDs) {
-                        ForEach(library.visibleDocuments) { document in
-                            DocumentRow(document: document, thumbnails: library.thumbnails, processing: library.processing[document.id], snippet: library.snippets[document.id] ?? "", searching: library.showingSearchResults, analysis: library.analysis[document.id], downloaded: library.cloudEnabled ? library.isDownloaded(document) : nil).tag(document.id)
-                                .contextMenu {
-                                    Button(document.favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: "star") {
-                                        library.toggleFavorite(document.id)
-                                    }
-                                    Button("Open a Copy", systemImage: "arrow.up.forward.app") { library.openCopy(document) }
-                                    if library.cloudEnabled && document.trashedAt == nil {
-                                        if library.isDownloaded(document) {
-                                            Button("Remove Download", systemImage: "icloud") { library.removeDownload(document.id) }
-                                        } else {
-                                            Button("Download Now", systemImage: "icloud.and.arrow.down") { library.download(document.id) }
-                                        }
-                                    }
-                                    Divider()
-                                    if document.trashedAt != nil {
-                                        Button("Restore", systemImage: "arrow.uturn.backward") { library.restore(document.id) }
-                                        Button("Delete Permanently…", systemImage: "xmark.bin", role: .destructive) { pendingDeletion = [document.id] }
+                Button { library.showProcessingSetup = true } label: {
+                    Label(library.inboxFolderURL == nil ? "Set Up Imports…" : "Scan Folder…",
+                          systemImage: library.inboxFolder?.issues.isEmpty == false ? "exclamationmark.triangle" : "folder.badge.plus")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).padding(.horizontal, 14).padding(.top, 12)
+                HStack {
+                    SyncStatusButton(library: library)
+                    Spacer()
+                    Button { showCollectionSheet = true } label: { Image(systemName: "plus") }
+                        .buttonStyle(.borderless).help("New Collection")
+                        .accessibilityLabel("New Collection").disabled(!library.canReceiveFiles)
+                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 10)
+            }.background(.bar)
+        }
+    }
+    private var results: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField(library.searchIsNarrowed && !library.searchEverywhere
+                          ? "Search \(library.destination?.title ?? "documents")" : "Search every document", text: $library.search)
+                    .textFieldStyle(.plain).focused($searchFocused)
+                    .accessibilityLabel("Search documents")
+                if !library.search.isEmpty {
+                    Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
+                }
+            }.padding(9).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 6)).padding(.horizontal, 12).padding(.top, 12)
+            if library.isReady && !library.search.isEmpty && library.searchIsNarrowed {
+                Picker("Search In", selection: $library.searchEverywhere) {
+                    Text("In \(library.destination?.title ?? "This View")").tag(false)
+                    Text("Everywhere").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12).padding(.top, 8)
+            }
+            Spacer().frame(height: 12)
+            if library.isReady { FilterBar(library: library) }
+            Divider()
+            if let failure = library.startupError {
+                ContentUnavailableView {
+                    Label("Library Unavailable", systemImage: "externaldrive.badge.exclamationmark")
+                } description: { Text(failure) } actions: {
+                    Button("Try Again") { Task { await library.start() } }
+                }.frame(maxHeight: .infinity)
+            } else if !library.isReady {
+                ProgressView("Opening Library…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if library.visibleDocuments.isEmpty && library.isSearchingText {
+                ProgressView("Searching Document Text…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if library.visibleDocuments.isEmpty {
+                ContentUnavailableView {
+                    Label(library.search.isEmpty ? (library.destination == .inbox ? "Inbox is clear" : "No Documents") : "No Results", systemImage: library.search.isEmpty ? "tray" : "magnifyingglass")
+                } description: {
+                    Text(library.search.isEmpty
+                         ? (library.destination == .trash ? "Documents in Trash stay here until you restore them or delete them permanently." : library.destination == .inbox ? "StowKit files clear matches automatically. Documents that need your help appear here." : "Drop PDFs or images here, or import documents to get started.")
+                         : (library.elsewhereCount > 0
+                            ? "Nothing in \(library.destination?.title ?? "this view"). \(library.elsewhereCount) elsewhere in the archive."
+                            : "Try a title, sender, tag, or words inside a document."))
+                } actions: {
+                    if library.search.isEmpty && library.destination != .trash && library.canReceiveFiles {
+                        Button("Import Documents") { showImporter = true }
+                    }
+                    if !library.search.isEmpty && library.elsewhereCount > 0 {
+                        Button("Search Everywhere (\(library.elsewhereCount))") { library.searchEverything() }
+                    }
+                }.frame(maxHeight: .infinity)
+            } else {
+                List(selection: $library.selectedIDs) {
+                    ForEach(library.visibleDocuments) { document in
+                        DocumentRow(document: document, thumbnails: library.thumbnails, processing: library.processing[document.id], snippet: library.snippets[document.id] ?? "", searching: library.showingSearchResults, analysis: library.analysis[document.id], downloaded: library.cloudEnabled ? library.isDownloaded(document) : nil).tag(document.id)
+                            .contextMenu {
+                                Button(document.favorite ? "Remove from Favorites" : "Add to Favorites", systemImage: "star") {
+                                    library.toggleFavorite(document.id)
+                                }
+                                Button("Open a Copy", systemImage: "arrow.up.forward.app") { library.openCopy(document) }
+                                if library.cloudEnabled && document.trashedAt == nil {
+                                    if library.isDownloaded(document) {
+                                        Button("Remove Download", systemImage: "icloud") { library.removeDownload(document.id) }
                                     } else {
-                                        Button("Move to Trash", systemImage: "trash", role: .destructive) { library.moveToTrash(document.id) }
+                                        Button("Download Now", systemImage: "icloud.and.arrow.down") { library.download(document.id) }
                                     }
                                 }
-                        }
-                    }.onDeleteCommand {
-                        if library.destination != .trash, !library.selectedIDs.isEmpty {
-                            let ids = library.selectedIDs
-                            library.bulkEdit(ids) { $0.trashedAt = Date() }
-                        }
-                    }.listStyle(.inset).alternatingRowBackgrounds(.disabled)
-                    // A new query gets a new table: row heights differ between browsing and searching,
-                    // and growing the table in place trips AppKit's reentrancy warning.
-                    .id(library.listIdentity)
-                }
-                if library.destination == .inbox && !library.visibleDocuments.isEmpty && library.search.isEmpty {
-                    Button { library.showOrganizeInbox = true } label: { Label("Organize Inbox…", systemImage: "wand.and.stars") }
-                        .padding(8).help("Suggest collections for every Inbox document and file them together (⇧⌘I)")
-                }
-                if library.destination == .trash && !library.visibleDocuments.isEmpty && library.search.isEmpty {
-                    Button("Empty Trash…", role: .destructive) { pendingDeletion = library.trashedDocumentIDs() }
-                        .padding(8)
-                }
-                if library.hasMore {
-                    Button(library.isLoadingMore ? "Loading…" : "Load More") { library.loadMore() }
-                        .disabled(library.isSearchingText).padding(8)
-                }
-                if let progress = library.paperlessProgress {
-                    HStack(spacing: 8) {
-                        ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1))).frame(width: 60)
-                        Text("Importing from paperless-ngx: \(progress.done) of \(progress.total)").lineLimit(1)
-                        Spacer()
-                    }.font(.caption).foregroundStyle(.secondary).padding(10)
-                }
-                if let progress = library.exportProgress {
-                    HStack(spacing: 8) {
-                        ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1))).frame(width: 60)
-                        Text("Exporting \(progress.done) of \(progress.total)").lineLimit(1)
-                        Spacer()
-                        Button("Stop") { library.cancelExport() }.buttonStyle(.borderless)
-                    }.font(.caption).foregroundStyle(.secondary).padding(10)
-                }
-                if library.pendingProcessingCount > 0 {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(library.activeProcessing?.progressLabel ?? "Waiting to read text").lineLimit(1)
-                        Spacer()
-                        Text("\(library.pendingProcessingCount) remaining")
-                    }.font(.caption).foregroundStyle(.secondary).padding(10)
-                }
-                if let message = library.textSearchError {
-                    Text(message).font(.caption).foregroundStyle(.secondary).padding(10)
-                }
-                if library.isImporting {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text(library.importProgress).lineLimit(1).font(.caption)
-                    }.padding(10)
-                }
-                Divider()
-                HStack {
-                    Text("\(library.visibleDocuments.count) of \(library.totalResults) documents")
-                    Spacer()
-                    if library.destination == .inbox { Text("Needs review") }
-                    else { Text("On this Mac") }
-                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 15).padding(.vertical, 10)
-            }
-            .navigationTitle(library.destination?.title ?? "Recent")
-            .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 450)
-        } detail: {
-            if library.selectedIDs.count > 1 {
-                BulkEditView(library: library, ids: library.selectedIDs)
-            } else if let document = library.selectedDocument {
-                DocumentDetailView(document: library.binding(for: document), collections: library.collections,
-                    storage: library.storage, thumbnails: library.thumbnails,
-                    openCopy: { library.openCopy(document) },
-                    trashOrRestore: { document.trashedAt == nil ? library.moveToTrash(document.id) : library.restore(document.id) },
-                    processing: library.processing[document.id], readByModel: library.readByModel.contains(document.id),
-                    textService: library.textSearchService,
-                    retryProcessing: { library.retryProcessing(document.id, restart: $0) },
-                    analysis: library.analysis[document.id], retryAnalysis: { library.retryAnalysis(document.id) }, applyAnalysis: { library.applyAnalysis(document.id) },
-                    storageState: library.storageState?.documentID == document.id ? library.storageState : nil,
-                    storageError: library.storageError,
-                    setPinned: { library.setPinned(document.id, $0) },
-                    removeDownload: { library.removeDownload(document.id) },
-                    deletePermanently: { pendingDeletion = [document.id] },
-                    review: library.inboxReview(for: document.id),
-                    related: { await library.related(to: $0) }, openDocument: { library.showDocument($0) },
-                    reminders: ReminderActions(has: { library.hasReminder(document.id, $0) }, add: { library.addReminder(for: document, kind: $0) }))
-                    .id(document.id)
-                    // iCloud connects after launch; re-derive when it does so the controls appear.
-                    .task(id: "\(document.id)|\(library.cloudEnabled)|\(library.cloudReadOnly)|\(library.cloudAccessSuspended)") {
-                        library.refreshStorageState(document.id)
+                                Divider()
+                                if document.trashedAt != nil {
+                                    Button("Restore", systemImage: "arrow.uturn.backward") { library.restore(document.id) }
+                                    Button("Delete Permanently…", systemImage: "xmark.bin", role: .destructive) { pendingDeletion = [document.id] }
+                                } else {
+                                    Button("Move to Trash", systemImage: "trash", role: .destructive) { library.moveToTrash(document.id) }
+                                }
+                            }
                     }
-            } else if library.destination == .overview {
-                HomeView(library: library)
+                }.onDeleteCommand {
+                    if library.destination != .trash, !library.selectedIDs.isEmpty {
+                        let ids = library.selectedIDs
+                        library.bulkEdit(ids) { $0.trashedAt = Date() }
+                    }
+                }.listStyle(.inset).alternatingRowBackgrounds(.disabled)
+                // A new query gets a new table: row heights differ between browsing and searching,
+                // and growing the table in place trips AppKit's reentrancy warning.
+                .id(library.listIdentity)
+            }
+            if library.canReceiveFiles && library.destination == .inbox && !library.visibleDocuments.isEmpty && library.search.isEmpty {
+                Button { library.showOrganizeInbox = true } label: { Label("Organize Inbox…", systemImage: "wand.and.stars") }
+                    .padding(8).help("Review suggestions and file selected documents together (⇧⌘I)")
+            }
+            if library.destination == .trash && !library.visibleDocuments.isEmpty && library.search.isEmpty {
+                Button("Empty Trash…", role: .destructive) { pendingDeletion = library.trashedDocumentIDs() }
+                    .padding(8)
+            }
+            if library.hasMore {
+                Button(library.isLoadingMore ? "Loading…" : "Load More") { library.loadMore() }
+                    .disabled(library.isSearchingText).padding(8)
+            }
+            if let progress = library.paperlessProgress {
+                HStack(spacing: 8) {
+                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1))).frame(width: 60)
+                    Text("Importing from paperless-ngx: \(progress.done) of \(progress.total)").lineLimit(1)
+                    Spacer()
+                }.font(.caption).foregroundStyle(.secondary).padding(10)
+            }
+            if let progress = library.exportProgress {
+                HStack(spacing: 8) {
+                    ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1))).frame(width: 60)
+                    Text("Exporting \(progress.done) of \(progress.total)").lineLimit(1)
+                    Spacer()
+                    Button("Stop") { library.cancelExport() }.buttonStyle(.borderless)
+                }.font(.caption).foregroundStyle(.secondary).padding(10)
+            }
+            if library.pendingProcessingCount > 0 {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(library.activeProcessing?.progressLabel ?? "Waiting to read text").lineLimit(1)
+                    Spacer()
+                    Text("\(library.pendingProcessingCount) remaining")
+                }.font(.caption).foregroundStyle(.secondary).padding(10)
+            }
+            if let message = library.textSearchError {
+                Text(message).font(.caption).foregroundStyle(.secondary).padding(10)
+            }
+            if library.isImporting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(library.importProgress).lineLimit(1).font(.caption)
+                }.padding(10)
+            }
+            Divider()
+            HStack {
+                Text("\(library.visibleDocuments.count) of \(library.totalResults) documents")
+                Spacer()
+                if library.destination == .inbox { Text("Needs review") }
+                else { Text(library.archiveTitle) }
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 15).padding(.vertical, 10)
+        }
+        .navigationTitle(library.destination?.title ?? "Recent")
+        .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 450)
+    }
+    @ViewBuilder private var details: some View {
+        if library.selectedIDs.count > 1 {
+            BulkEditView(library: library, ids: library.selectedIDs)
+        } else if let document = library.selectedDocument {
+            DocumentDetailView(document: library.binding(for: document), collections: library.collections,
+                storage: library.storage, thumbnails: library.thumbnails,
+                openCopy: { library.openCopy(document) },
+                trashOrRestore: { document.trashedAt == nil ? library.moveToTrash(document.id) : library.restore(document.id) },
+                processing: library.processing[document.id], readByModel: library.readByModel.contains(document.id),
+                textService: library.textSearchService,
+                retryProcessing: { library.retryProcessing(document.id, restart: $0) },
+                analysis: library.analysis[document.id], retryAnalysis: { library.retryAnalysis(document.id) }, applyAnalysis: { library.applyAnalysis(document.id) },
+                storageState: library.storageState?.documentID == document.id ? library.storageState : nil,
+                storageError: library.storageError,
+                setPinned: { library.setPinned(document.id, $0) },
+                removeDownload: { library.removeDownload(document.id) },
+                deletePermanently: { pendingDeletion = [document.id] },
+                review: library.inboxReview(for: document.id),
+                related: { await library.related(to: $0) }, openDocument: { library.showDocument($0) },
+                reminders: ReminderActions(has: { library.hasReminder(document.id, $0) }, add: { library.addReminder(for: document, kind: $0) }))
+                .id(document.id)
+                // iCloud connects after launch; re-derive when it does so the controls appear.
+                .task(id: "\(document.id)|\(library.cloudEnabled)|\(library.cloudReadOnly)|\(library.cloudAccessSuspended)") {
+                    library.refreshStorageState(document.id)
+                }
+
+        } else {
+            ContentUnavailableView("Select a Document", systemImage: "doc.text.magnifyingglass", description: Text("Preview a document and view its details."))
+        }
+    }
+
+    private var archiveBody: some View {
+        Group {
+            if library.destination == .overview {
+                NavigationSplitView { sidebar } detail: {
+                    HomeView(library: library, importFiles: { showImporter = true })
+                }
             } else {
-                ContentUnavailableView("Select a Document", systemImage: "doc.text.magnifyingglass", description: Text("Preview a document and view its details."))
+                NavigationSplitView { sidebar } content: { results } detail: { details }
             }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button { library.showOverview() } label: { Label("Home", systemImage: "square.grid.2x2") }
-                    .help("Home (⇧⌘H)")
+                if library.destination != .overview {
+                    Button { library.showOverview() } label: { Label("Overview", systemImage: "square.grid.2x2") }
+                        .help("Overview (⇧⌘H)")
+                }
             }
             ToolbarItem(placement: .primaryAction) {
                 Button { showImporter = true } label: { Label("Import Document", systemImage: "plus") }
-                    .help("Import Document (⌘N)").keyboardShortcut("n").disabled(!library.isReady)
+                    .help("Import Document (⌘N)").keyboardShortcut("n").disabled(!library.canReceiveFiles)
             }
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Picker("Sort Documents", selection: $library.newestFirst) {
-                        Text("Date Added").tag(true)
-                        Text("Title").tag(false)
-                    }
-                } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }.help("Sort Documents")
+                if library.destination != .overview {
+                    Menu {
+                        Picker("Sort Documents", selection: $library.newestFirst) {
+                            Text("Date Added").tag(true)
+                            Text("Title").tag(false)
+                        }
+                    } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }.help("Sort Documents")
+                }
             }
         }
-        .task { await library.start() }
+        .disabled(library.isLoading)
+        .sheet(isPresented: $library.showProcessingSetup) { ProcessingSetupView(library: library) }
         .confirmationDialog(deletionTitle, isPresented: Binding(get: { !pendingDeletion.isEmpty }, set: { if !$0 { pendingDeletion = [] } }),
                             titleVisibility: .visible) {
             Button(pendingDeletion.count == 1 ? "Delete Permanently" : "Delete \(pendingDeletion.count) Documents", role: .destructive) {
@@ -279,10 +303,12 @@ struct LibraryView: View {
         .onChange(of: library.destination) { library.reconcileSelection() }
         .onChange(of: library.search) { library.reconcileSelection() }
         .onChange(of: library.visibleDocuments.map(\.id)) { library.reconcileSelection() }
-        .onReceive(NotificationCenter.default.publisher(for: .stowKitSearch)) { _ in searchFocused = true }
+        .onReceive(NotificationCenter.default.publisher(for: .stowKitSearch)) { _ in if library.destination != .overview { searchFocused = true } }
         .onReceive(NotificationCenter.default.publisher(for: .stowKitGlobalSearch)) { _ in
-            library.searchEverything()
-            searchFocused = true
+            if library.destination != .overview {
+                library.searchEverything()
+                searchFocused = true
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .stowKitHome)) { _ in library.showOverview() }
         .sheet(isPresented: $library.showOrganizeInbox) { OrganizeInboxView(library: library) }
@@ -298,10 +324,10 @@ struct LibraryView: View {
             }
         }
         .confirmationDialog("Keep your archive in iCloud?", isPresented: $library.cloudProposal, titleVisibility: .visible) {
-            Button("Upload to iCloud") { Task { await library.connectCloud() } }
+            Button("Enable Archive Sync") { Task { await library.connectCloud() } }
             Button("Not Now", role: .cancel) {}
         } message: {
-            Text("StowKit keeps one archive in your iCloud account, with copies on this Mac. This uploads the \(library.statistics.documents) documents on this Mac, with their details and text.")
+            Text("Sync originals, details and extracted text between your Macs. StowKit will check for an existing iCloud archive first. You can use an iCloud Drive scan folder without enabling archive sync.")
         }
         .alert("StowKit", isPresented: Binding(get: { library.errorMessage != nil }, set: { if !$0 { library.errorMessage = nil } })) {
             Button("OK") { library.errorMessage = nil }
@@ -355,7 +381,7 @@ private extension LibraryView {
     }
 }
 
-private struct DocumentRow: View {
+struct DocumentRow: View {
     let document: HouseholdDocument
     let thumbnails: ThumbnailService
     let processing: ProcessingSnapshot?

@@ -1,53 +1,225 @@
 import SwiftUI
 
-/// The home page: search the whole archive, then what needs the owner, then what arrived recently.
-/// It fills the detail area while nothing is selected, so opening a document replaces it.
 struct HomeView: View {
     @Bindable var library: LibraryStore
+    let importFiles: () -> Void
     @FocusState private var searchFocused: Bool
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                search
-                if library.isReady {
-                    needsYou
-                    recent
-                    collections
+        Group {
+            if let error = library.startupError {
+                ContentUnavailableView {
+                    Label("Library Unavailable", systemImage: "externaldrive.badge.exclamationmark")
+                } description: { Text(error) } actions: {
+                    Button("Try Again") { library.beginOpening() }
                 }
-            }.padding(30).frame(maxWidth: 760, alignment: .leading)
-        }.frame(maxWidth: .infinity)
-            .safeAreaInset(edge: .bottom) { totals }
-            .onAppear { searchFocused = true }
+            } else if !library.isReady || library.isLoading {
+                ProgressView("Opening your archive…")
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        if library.statistics.documents == 0 && library.search.isEmpty && library.textSearchError == nil {
+                            welcome
+                        } else {
+                            search
+                            if library.search.isEmpty && library.filter.isEmpty {
+                                if library.overview.needsAttention { needsYou }
+                                if !library.cloudReadOnly { intake }
+                                recent
+                                if !counted.isEmpty { collections }
+                            } else {
+                                matches
+                            }
+                        }
+                        if let progress = library.paperlessProgress {
+                            ProgressView("Importing from paperless-ngx · \(progress.done) of \(progress.total)",
+                                         value: Double(progress.done), total: Double(max(1, progress.total)))
+                        }
+                        if let message = library.textSearchError {
+                            Text(message).foregroundStyle(.orange)
+                            Button("Browse Documents") { library.navigate(to: .recent) }
+                        }
+                    }.frame(maxWidth: 800, alignment: .leading).padding(32).frame(maxWidth: .infinity)
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if library.statistics.documents > 0 { totals }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .navigationTitle("Overview")
+        .onReceive(NotificationCenter.default.publisher(for: .stowKitSearch)) { _ in startSearch() }
+        .onReceive(NotificationCenter.default.publisher(for: .stowKitGlobalSearch)) { _ in startSearch() }
+    }
+
+    private func startSearch() {
+        if library.statistics.documents == 0 { library.navigate(to: .recent) }
+        else { searchFocused = true }
+    }
+
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 16) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 74, height: 74).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Welcome to StowKit").font(.largeTitle.weight(.semibold))
+                    Text("Save a scan and find it later by the words inside.").font(.title3).foregroundStyle(.secondary)
+                }
+            }
+            if library.cloudReadOnly {
+                Text("You have read-only access to this household. Documents will appear here when they sync.")
+            } else {
+                intake
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.badge.plus").font(.title2).foregroundStyle(.secondary).frame(width: 34)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Add files from this Mac").font(.headline)
+                        Text("Drop PDFs or images anywhere in the window.").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Import Files…", action: importFiles).disabled(!library.canReceiveFiles)
+                }
+                .padding(.horizontal, 18)
+                Divider()
+                Label("StowKit files clear matches automatically. Check Inbox for anything that needs a decision.", systemImage: "sparkles")
+                    .foregroundStyle(.secondary)
+                if CloudSetup.containerID != nil && !library.cloudEnabled {
+                    HStack {
+                        Label("Your archive is on this Mac. Sync is optional.", systemImage: "internaldrive")
+                        Spacer()
+                        Button("Set Up iCloud Sync…") { library.cloudProposal = true }.disabled(library.cloudBusy)
+                    }
+                }
+                Button("Import a paperless-ngx export…", action: library.importPaperless)
+                    .buttonStyle(.link).disabled(!library.canReceiveFiles || library.paperlessProgress != nil)
+            }
+        }.padding(.top, 24).textSelection(.disabled)
+    }
+
+    @ViewBuilder private var intake: some View {
+        let folder = library.inboxFolder
+        let configured = folder?.url != nil
+        let problem = folder?.needsReconnect == true || folder?.needsProcessedReconnect == true || folder?.issues.isEmpty == false
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: problem ? "exclamationmark.triangle" : configured ? "folder" : "folder.badge.plus")
+                    .font(.title2).symbolRenderingMode(.hierarchical).foregroundStyle(problem ? Color.orange : .accentColor)
+                    .frame(width: 34)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(folder?.url?.lastPathComponent ?? (problem ? "Reconnect your scan folder" : "Add scans from any device"))
+                        .lineLimit(1).truncationMode(.middle).font(.headline)
+                    if let folder, configured {
+                        Text(folder.paused ? "Automatic imports paused" : folder.scanning ? "Checking for scans…" : folder.status)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(problem ? "Choose the folder again to link it to this archive." : "Choose a folder in iCloud Drive. This Mac will import new files automatically.")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 8)
+                if configured {
+                    Button("Open Folder", action: library.openInboxFolder)
+                    Button { library.showProcessingSetup = true } label: { Image(systemName: "ellipsis.circle") }
+                        .buttonStyle(.plain).accessibilityLabel("Manage automatic imports").help("Manage automatic imports")
+                } else {
+                    Button("Set Up Folder…") { library.showProcessingSetup = true }
+                        .buttonStyle(.borderedProminent).controlSize(.large)
+                }
+            }
+            if let folder, configured {
+                if let arrival = folder.lastArrival {
+                    HStack {
+                        Image(systemName: "checkmark.circle").foregroundStyle(.green)
+                        Text(arrival.duplicate ? "Already archived" : "Last imported").foregroundStyle(.secondary)
+                        Button(arrival.name) { library.showDocument(arrival.id) }.buttonStyle(.link).lineLimit(1)
+                        Spacer()
+                        if let detail = arrivalStatus(arrival.id) {
+                            Text(detail).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Text(arrival.date, style: .time).foregroundStyle(.secondary)
+                    }.font(.callout)
+                } else if library.statistics.documents == 0 {
+                    Text("Try saving a PDF here from Files on your iPhone. The original moves to your processed folder after import.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if folder.needsProcessedReconnect {
+                    Button("Reconnect processed folder…") { library.showProcessingSetup = true }.buttonStyle(.link)
+                } else if !folder.issues.isEmpty {
+                    Button("Review files left in the folder…") { library.showProcessingSetup = true }.buttonStyle(.link)
+                }
+            }
+            if library.pendingProcessingCount > 0 || library.isImporting {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(library.isImporting ? library.importProgress : "Reading text · \(library.pendingProcessingCount) remaining")
+                }.font(.callout)
+            }
+        }
+        .padding(18).background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func arrivalStatus(_ id: UUID) -> String? {
+        guard let document = library.recentDocuments.first(where: { $0.id == id }) else { return nil }
+        if let job = library.processing[id], job.state != .complete { return job.progressLabel }
+        switch library.analysis[id]?.state {
+        case "queued", "analyzing": return "Organizing…"
+        case "failed": return "Check suggestions"
+        case "complete":
+            if document.needsReview { return "Needs review" }
+            return document.collections.sorted().first.map { "Filed in " + $0 } ?? "Reviewed"
+        default: return nil
+        }
     }
 
     private var search: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("StowKit").font(.largeTitle.weight(.semibold))
-            HStack(spacing: 9) {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your documents").font(.largeTitle.weight(.semibold))
+            HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search the whole archive", text: $library.search)
+                TextField("Search by title, sender or document text", text: $library.search)
                     .textFieldStyle(.plain).font(.title3).focused($searchFocused)
                     .accessibilityLabel("Search the whole archive")
+                    .onSubmit { library.openSearchResults() }
                 if !library.search.isEmpty {
                     Button { library.search = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear Search")
-                }
+                } else { Text("⌘F").foregroundStyle(.tertiary) }
             }.padding(12).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 9))
-            Text(library.search.isEmpty
-                 ? "Titles, senders, tags, and every word StowKit has read inside your documents."
-                 : "\(library.totalResults) \(library.totalResults == 1 ? "document" : "documents") — pick one from the list to open it.")
-                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var matches: some View {
+        if library.isSearchingText {
+            ProgressView("Searching…")
+        } else if library.visibleDocuments.isEmpty {
+            ContentUnavailableView("No matches", systemImage: "magnifyingglass", description: Text("Try another word, sender or date."))
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("\(library.totalResults) \(library.totalResults == 1 ? "result" : "results")").font(.headline)
+                    Spacer()
+                    Button("View All Results") { library.openSearchResults() }.buttonStyle(.link)
+                }
+                ForEach(library.visibleDocuments.prefix(8)) { document in
+                    Button { library.openSearchResults(selecting: document.id) } label: {
+                        DocumentRow(document: document, thumbnails: library.thumbnails, processing: library.processing[document.id],
+                                    snippet: library.snippets[document.id] ?? "", searching: true, analysis: library.analysis[document.id],
+                                    downloaded: library.cloudEnabled ? library.isDownloaded(document) : nil)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Divider()
+                }
+            }
         }
     }
 
     private var needsYou: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Needs you").font(.headline)
+            Text("Needs attention").font(.headline)
             if library.overview.needsAttention {
                 FlowRow(spacing: 8) {
                     if library.overview.statistics.inbox > 0 {
-                        chip("Inbox", count: library.overview.statistics.inbox, symbol: "tray", tint: .orange) { library.showInbox() }
+                        chip("Review Inbox", count: library.overview.statistics.inbox, symbol: "tray", tint: .orange) { library.showInbox() }
                     }
                     if library.overview.overdue > 0 {
                         chip("Overdue", count: library.overview.overdue, symbol: "exclamationmark.circle", tint: .red) { library.show(upcoming: .overdue) }
@@ -74,7 +246,7 @@ struct HomeView: View {
             HStack {
                 Text("Recently added").font(.headline)
                 Spacer()
-                Button("See All") { library.destination = .recent }.buttonStyle(.link)
+                Button("See All") { library.navigate(to: .recent) }.buttonStyle(.link)
             }
             if library.recentDocuments.isEmpty {
                 Text("Import documents, or drop them anywhere in this window.").foregroundStyle(.secondary)
@@ -101,14 +273,7 @@ struct HomeView: View {
         }
     }
 
-    /// Every collection in the sidebar, with its count, plus any name only documents use.
-    private var counted: [NamedCount] {
-        let counts = Dictionary(library.overview.collections.map { ($0.name, $0.count) }, uniquingKeysWith: { first, _ in first })
-        var items = library.collections.map { NamedCount(name: $0.name, count: counts[$0.name] ?? 0) }
-        let known = Set(library.collections.map(\.name))
-        items += library.overview.collections.filter { !known.contains($0.name) }
-        return items
-    }
+    private var counted: [NamedCount] { library.overview.collections.filter { $0.count > 0 } }
     private func symbol(_ name: String) -> String {
         library.collections.first { $0.name == name }?.symbol ?? "folder"
     }
@@ -117,13 +282,14 @@ struct HomeView: View {
         HStack(spacing: 6) {
             Text("\(library.overview.active) \(library.overview.active == 1 ? "document" : "documents")")
             Text("·")
-            Text(library.overview.statistics.bytes, format: .byteCount(style: .file)) + Text(" on this Mac, Trash included")
+            Text(library.overview.statistics.bytes, format: .byteCount(style: .file)) +
+                Text(library.overview.statistics.trash > 0 ? " in archive, including Trash" : " in archive")
             if library.overview.statistics.trash > 0 {
                 Text("·")
                 Text("\(library.overview.statistics.trash) in Trash")
             }
             Spacer()
-            Text(library.cloudStatus).lineLimit(1)
+            if library.cloudEnabled || library.cloudHasError { Text(library.cloudStatus).lineLimit(1).help(library.cloudStatus) }
         }.font(.caption).foregroundStyle(.secondary)
             .padding(.horizontal, 30).padding(.vertical, 10)
             .background(.bar)

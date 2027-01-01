@@ -26,6 +26,10 @@ import CryptoKit
         let document = HouseholdDocument(id: id, archiveID: repository.archiveID, title: "scan.pdf", originalFilename: "scan.pdf",
             documentDate: date, importedAt: date, modifiedAt: date, contentType: "com.adobe.pdf", contentHash: hash,
             fileSize: Int64(bytes.count), relativePath: "Originals/\(id.uuidString.prefix(2))/\(id).pdf")
+        let store = try XCTUnwrap(repository.container.configurations.first?.url.deletingLastPathComponent())
+        let url = store.appendingPathComponent(document.relativePath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: url)
         try repository.insert(document)
         return document
     }
@@ -53,9 +57,9 @@ import CryptoKit
         let id = UUID()
         XCTAssertEqual(ArchiveResolver.resolve(facts(id, documents: 3, zones: [zone(), zone(id)])), .connect)
     }
-    func testFirstArchiveUploadsSilentlyOnlyWhenEmpty() {
-        XCTAssertEqual(ArchiveResolver.resolve(facts(documents: 0)), .upload(ask: false))
-        XCTAssertEqual(ArchiveResolver.resolve(facts(documents: 12)), .upload(ask: true))
+    func testFirstArchiveOffersSyncRegardlessOfDocumentCount() {
+        XCTAssertEqual(ArchiveResolver.resolve(facts(documents: 0)), .upload)
+        XCTAssertEqual(ArchiveResolver.resolve(facts(documents: 12)), .upload)
     }
     func testEmptyMacJoinsTheAccountsOneArchive() {
         let existing = zone()
@@ -76,7 +80,7 @@ import CryptoKit
         XCTAssertEqual(CloudSetup.root(for: "CloudArchives/../x", thisMacArchiveID: nil, base: base), base)
         XCTAssertEqual(CloudSetup.root(for: nil, thisMacArchiveID: own.uuidString, base: base), base)
     }
-    func testRedundantCopyIsRemovedButOneWithUniqueContentIsKept() throws {
+    func testRedundantCopyIsRemovedButOneWithUniqueContentIsKept() async throws {
         let main = try ArchiveRepository(root: root)
         try seed(main, unique: "shared")
         let copyRoot = root.appendingPathComponent("CloudArchives/acct/\(main.archiveID)")
@@ -85,7 +89,8 @@ import CryptoKit
             try seed(copy, unique: "shared")
             try acknowledgeAll(copy)
         }
-        XCTAssertEqual(ArchiveCopies.retire(duplicatesOf: main, under: root).removed.map(\.path), [copyRoot.path])
+        let removed = await ArchiveCopies.retire(duplicatesOf: main, under: root)
+        XCTAssertEqual(removed.removed.map(\.path), [copyRoot.path])
         XCTAssertFalse(FileManager.default.fileExists(atPath: copyRoot.path))
 
         do {
@@ -93,10 +98,25 @@ import CryptoKit
             try seed(copy, unique: "only in the copy")
             try acknowledgeAll(copy)
         }
-        XCTAssertEqual(ArchiveCopies.retire(duplicatesOf: main, under: root).kept.map(\.path), [copyRoot.path], "A document the real archive lacks must survive")
+        let kept = await ArchiveCopies.retire(duplicatesOf: main, under: root)
+        XCTAssertEqual(kept.kept.map(\.path), [copyRoot.path], "A document the real archive lacks must survive")
         XCTAssertTrue(FileManager.default.fileExists(atPath: copyRoot.path))
     }
-    func testCopyWithUnsentEditsIsKept() throws {
+    func testMetadataAloneDoesNotJustifyDeletingAnotherCopy() async throws {
+        let main = try ArchiveRepository(root: root)
+        let original = try seed(main, unique: "recoverable")
+        let copyRoot = root.appendingPathComponent("CloudArchives/acct/\(main.archiveID)")
+        do {
+            let copy = try ArchiveRepository(root: copyRoot, joiningArchiveID: main.archiveID)
+            try seed(copy, unique: "recoverable")
+            try acknowledgeAll(copy)
+        }
+        try FileManager.default.removeItem(at: root.appendingPathComponent(original.relativePath))
+        let outcome = await ArchiveCopies.retire(duplicatesOf: main, under: root)
+        XCTAssertEqual(outcome.kept.map(\.path), [copyRoot.path])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copyRoot.path))
+    }
+    func testCopyWithUnsentEditsIsKept() async throws {
         let main = try ArchiveRepository(root: root)
         try seed(main, unique: "shared")
         let copyRoot = root.appendingPathComponent("CloudArchives/acct/\(main.archiveID)")
@@ -104,6 +124,7 @@ import CryptoKit
             let copy = try ArchiveRepository(root: copyRoot, joiningArchiveID: main.archiveID)
             try seed(copy, unique: "shared")
         }
-        XCTAssertEqual(ArchiveCopies.retire(duplicatesOf: main, under: root).kept.map(\.path), [copyRoot.path], "Unsent edits must survive")
+        let kept = await ArchiveCopies.retire(duplicatesOf: main, under: root)
+        XCTAssertEqual(kept.kept.map(\.path), [copyRoot.path], "Unsent edits must survive")
     }
 }

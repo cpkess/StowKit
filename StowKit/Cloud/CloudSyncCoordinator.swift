@@ -100,7 +100,11 @@ import CloudKit
                 guard let document = try repository.document(id), try repository.processingJob(id)?.state == "complete" else {
                     uploadOffset += 1; continue
                 }
-                let pages = try await reader.pages(for: id).map { CloudTextPage(index: $0.index, text: $0.text, method: $0.method) }
+                let modelPages = Set(try repository.modelReadPages()[id.uuidString] ?? [])
+                let pages = try await reader.pages(for: id).map {
+                    CloudTextPage(index: $0.index, text: $0.text, method: $0.method,
+                                  readByModel: $0.method == .ocr ? modelPages.contains($0.index) : nil)
+                }
                 try await transport.uploadText(document, pages: pages)
                 try repository.acknowledgeTextUpload(operationID)
             }
