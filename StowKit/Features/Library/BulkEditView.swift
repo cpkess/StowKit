@@ -70,7 +70,7 @@ struct BulkEditView: View {
                 }
                 HStack {
                     Button("Suggest Again") { library.suggestAgain(ids) }
-                        .help("Ask Apple Intelligence and your rules again; fields you edited stay as they are")
+                        .help("Refresh suggestions using your reading settings. Your edits stay in place.")
                     Spacer()
                     Button("Move to Trash", role: .destructive) { library.bulkEdit(ids) { $0.trashedAt = Date() } }
                 }

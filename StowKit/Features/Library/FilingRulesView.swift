@@ -7,7 +7,7 @@ struct FilingRulesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Rules file documents automatically once their text is read. They run after Apple Intelligence and win over its suggestions, but never change a field you edited yourself.")
+            Text("Rules file documents automatically once their text is read. They take priority over model suggestions and preserve fields you edited yourself.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             List(selection: $selection) {
                 ForEach(library.filingRules) { rule in

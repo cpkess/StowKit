@@ -2,7 +2,7 @@
 
 StowKit is a native macOS archive for household documents. Save a scan to iCloud Drive from your phone, let one Mac read and file it, then find it by searching for words on the page. You can also use a local folder or import files directly. No separate server is required.
 
-**This guide describes [StowKit 2.0 Beta 4](docs/releases/v2.0.0-beta.4.md).** The [published v1.6.1 DMG](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) has a different setup flow and moves successfully imported scan-folder files to Trash. Beta 4 can reorganize an existing library and move processed files when you edit their collections. Back up your archive before trying the beta.
+**This guide describes [StowKit 2.0 Beta 5](docs/releases/v2.0.0-beta.5.md).** The [published v1.6.1 DMG](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) has a different setup flow and moves successfully imported scan-folder files to Trash. Beta 5 adds extra recognition passes for weak scans and lets you choose a model server for difficult documents. Back up your archive before trying the beta.
 
 ## Set up automatic imports
 
@@ -67,13 +67,24 @@ Automatic updates look in the current destination only and never recreate absent
 
 ## Apple Intelligence and text recognition
 
-StowKit uses embedded PDF text when available and Apple Vision for scans. On macOS 26 or later with Apple Intelligence available, the on-device model suggests details such as title, sender, tags, collection and summary. StowKit also looks for dates and amounts in the text. **Settings → Imports** shows model availability. Built-in rules provide a fallback. Importing, text recognition, search and manual filing work without Apple Intelligence.
+StowKit uses readable PDF text and Apple Vision for scans. When the first read is weak, StowKit can try adjusting contrast, enlarging small print, reading overlapping sections and rotating the image. It compares results before saving text. On macOS 26 or later with Apple Intelligence available, the on-device model suggests details such as title, sender, tags, collection and summary. StowKit also looks for dates and amounts in the text. **Settings → Imports** shows model availability. Built-in rules provide a fallback. Importing, text recognition, search and manual filing work without Apple Intelligence.
 
 On macOS 26.4 or later StowKit adjusts the input to the installed model’s capacity, up to 32,768 UTF-8 bytes. For documents longer than 32 pages it samples the first 24 and last eight pages. Excerpt-based suggestions stay below the automatic filing threshold. Full-text search uses saved page text independently of this limit.
 
-On macOS 27, when Vision returns unusable text, Apple Intelligence can try transcribing the page image. **Check these pages against the original.** The model can invent names or numbers. StowKit flags model-read text for review and skips automatic filing based on it. Older builds may miss this warning on synced pages. Treat confidence labels as estimates.
+On macOS 27, when Vision returns a weak reading, Apple Intelligence can try transcribing the page image. **Check these pages against the original.** The model can invent names or numbers. StowKit flags model-read text for review and skips automatic filing based on it. Older builds may miss this warning on synced pages. Treat confidence labels as estimates.
 
 Text extraction resumes from saved pages after interruption. **Retry** keeps completed pages. **Read Text Again** (⌥⌘R) restarts extraction from the original. **Suggest Again** uses saved text. Password-protected PDFs need an unlocked copy for text extraction. **Settings → Archive → Rebuild Search Index** rebuilds search from saved data without rereading originals.
+
+### Get help with difficult documents
+
+In **Settings → Reading**, choose **Difficult documents** to ask a model server for help when the built-in suggestion is uncertain, missing, based on rules or limited to excerpts. **Only when requested** keeps automatic imports on the built-in tools. **Every document** tries the server first for text suggestions. The default is **Off**.
+
+1. Start an OpenAI-compatible server in [LM Studio](https://lmstudio.ai/docs/developer/openai-compat), [Ollama](https://docs.ollama.com/api/openai-compatibility), [Strata](https://github.com/annujk/strata/blob/main/docs/AI_SETUP.md) or another compatible app. Select the server in StowKit and check the base URL against the running server, including its port and `/v1`. Use HTTPS outside this Mac.
+2. Enter an API key if required. Click **Find Models** and choose a model, or enter its exact ID. For poor scans, enable the vision option and choose a model that accepts images. Leave **Vision model** blank to reuse the main model if it supports images.
+3. Click **Test with Sample Document** and then **Save Settings**. The test uses fictional data. The settings apply to this archive on this Mac.
+4. Select existing documents and choose **File → Suggest with Configured Model** to use saved text. If the text itself is wrong, **File → Reread with Vision Model…** asks for confirmation, sends every page image of the selected documents and rebuilds their text. Check names, totals and dates against the originals. **Read Text Again** uses the normal reading settings.
+
+The server receives extracted text and collection names for suggestions. Page images require separate permission. In automatic modes the vision option sends weak pages, even for documents with good text on other pages. Use a trusted server and model because either can log or forward information. API keys are stored in Keychain. Built-in processing remains available if the server fails.
 
 ## iCloud, storage and backup
 
@@ -92,7 +103,7 @@ Text extraction resumes from saved pages after interruption. **Retry** keeps com
 
 **Trash** is recoverable. Permanent deletion propagates to Macs using the synced archive and can prevent an identical file from being reimported. Separate copies in the scan folder remain there. Keep an independent backup. **File → Export Archive…** (⇧⌘E) writes documents outside Trash, extracted text and JSON/CSV manifests to a folder, checking each copy against its original. Review any failures. For a full local backup, download originals first, close StowKit and include the entire archive directory.
 
-Document processing runs on this Mac without external AI services or telemetry. Folder sharing, archive sync and exporting each have separate destinations. Check who can access them before adding sensitive records.
+By default, document reading runs on this Mac. Review **Settings → Reading** before enabling an optional model server. Folder sharing, archive sync and exporting each have separate destinations. Check who can access them before adding sensitive records.
 
 ## Build and test
 

@@ -56,7 +56,11 @@ struct UnderstandingInspector: View {
     /// Provider names are stored identifiers ("Apple on-device model", "Local rules"); these are
     /// only how they read to the owner.
     static func source(_ provider: String) -> String {
-        provider == "Apple on-device model" ? "Suggested by Apple Intelligence" : "Suggested by StowKit's built-in rules"
+        switch provider {
+        case "Apple on-device model": "Suggested by Apple Intelligence"
+        case "Local rules": "Suggested by StowKit’s built-in rules"
+        default: "Suggested by \(provider)"
+        }
     }
     static func certainty(_ confidence: Double) -> String {
         confidence >= UnderstandingPolicy.automaticThreshold ? "Confident"

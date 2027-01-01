@@ -27,7 +27,7 @@ enum ExtractionMethod: String, Codable, Sendable {
 struct ExtractedPage: Sendable, Equatable {
     let text: String
     let method: ExtractionMethod
-    /// Read by Apple Intelligence from the page image because text recognition gave nothing usable.
+    /// Transcribed by a model from the page image because text recognition gave nothing usable.
     var readByModel = false
 }
 struct ExtractionInput: Sendable {

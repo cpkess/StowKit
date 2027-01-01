@@ -1,5 +1,14 @@
 # Validation
 
+## StowKit 2.0 Beta 5 (18)
+
+**January 1, 2027** · Apple silicon, macOS 27.0.1, Xcode 27.3. See [release notes](releases/v2.0.0-beta.5.md).
+
+- All 243 hosted tests passed in 119.5 seconds under a separate bundle identifier and Share group. New coverage includes faded and rotated scans, weak text and model refusals, archive-specific opt-in, text and image request formats, validation of model facts and fallback behavior.
+- An isolated app used a live local LM Studio server with `gemma-4-e2b-it-mlx`. Discovery, the sample text and image checks, and processing a fictional registration succeeded. The result included Vehicles and 37.00. An explicit image reread returned receipt number 5729 with the model transcription flag set. Repeated successfully in manual mode. No user documents were sent. A separate hosted render was used to inspect Reading settings.
+- Ollama and Strata presets were checked at the request level only. No live inference was tested on those servers. Generated scan tests are regression checks and do not establish an accuracy rate on household documents. Intel and older macOS versions were not exercised live.
+- Gamergrams Developer ID signed the universal app and Share extension with production iCloud configuration. Apple accepted the app (`277fceb8-7737-4b4b-8942-03c01c7aa4d0`) and DMG (`dd30f636-cc2c-40e7-9db0-ad52ec0db53a`). Verified both stapled tickets, Gatekeeper acceptance and the disk image checksum. The mounted app and Share binaries matched the signed export. SHA-256 of `StowKit-2.0.0-beta.5.dmg` is `d5fa922b2b0f4b2846ef8af07407cb22a1bc4d65d28d4e5f47b961ce6591d6a6`.
+
 ## StowKit 2.0 Beta 4 (17)
 
 **January 1, 2027** · Apple silicon, macOS 27.0.1, Xcode 27.3. See [release notes](releases/v2.0.0-beta.4.md).

@@ -67,7 +67,7 @@ struct AppleImageTextReader: ImageTextReading {
         guard trimmed.uppercased() != "NOTHING", !trimmed.isEmpty else { return "" }
         return trimmed
     }
-    static func scaled(_ image: CGImage) -> CGImage? {
+    static func scaled(_ image: CGImage, limit maximumPixels: Int = maximumPixels) -> CGImage? {
         let longest = max(image.width, image.height)
         guard longest > maximumPixels else { return nil }
         let scale = Double(maximumPixels) / Double(longest)

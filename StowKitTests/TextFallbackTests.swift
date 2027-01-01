@@ -1,6 +1,7 @@
 import XCTest
 import CoreGraphics
 import AppKit
+import CoreText
 @testable import StowKit
 
 /// What StowKit does when macOS text recognition gives nothing usable: keep reading with a second
@@ -134,6 +135,43 @@ final class TextFallbackTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(CloudTextPage.self, from: data).readByModel, true)
     }
 
+
+    func testCandidateScoringRejectsGibberishAndModelRefusals() {
+        let a = ScanRecognition.Reading(clean.joined(separator: "\n"), confidence: 0.90)
+        let b = ScanRecognition.Reading(noise.joined(separator: "\n"), confidence: 0.98)
+        XCTAssertGreaterThan(a.score, b.score)
+        XCTAssertFalse(a.weak)
+        XCTAssertTrue(b.weak)
+        XCTAssertFalse(OCRService.reads("I cannot see any text in this image.", betterThan: ""))
+        XCTAssertFalse(OCRService.hasUsableEmbeddedText(String(repeating: "zztq xxkx xqqt ", count: 14)))
+    }
+
+    func testFadedAndRotatedScansRecoverKeyFields() async throws {
+        for rotated in [false, true] {
+            let w = rotated ? 680 : 1160, h = rotated ? 1160 : 680
+            let c = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            c.setFillColor(gray: 1, alpha: 1)
+            c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            if rotated { c.translateBy(x: CGFloat(w), y: 0); c.rotate(by: .pi / 2) }
+            let lines = ["Fictional Water Department", "Service invoice number 75281", "Amount due 124.80",
+                         "Please keep this statement for your records"]
+            for (i, line) in lines.enumerated() {
+                let string = NSAttributedString(string: line, attributes: [
+                    .init(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 40, nil),
+                    .init(kCTForegroundColorAttributeName as String): CGColor(gray: rotated ? 0 : 0.94, alpha: 1)])
+                c.textPosition = CGPoint(x: 34, y: 560 - i * 110)
+                CTLineDraw(CTLineCreateWithAttributedString(string), c)
+            }
+            let image = try XCTUnwrap(c.makeImage())
+            let page = try await OCRService(modelReader: NoImageTextReader()).readForTesting(image)
+            print("SCAN_FIXTURE rotated=\(rotated) \(page.text.replacingOccurrences(of: "\n", with: " / "))")
+            XCTAssertFalse(page.readByModel)
+            XCTAssertTrue(page.text.contains("75281"))
+            XCTAssertTrue(page.text.contains("124.80"))
+            XCTAssertTrue(page.text.localizedCaseInsensitiveContains("water"))
+        }
+    }
     private actor StubReader: ImageTextReading {
         let output: String
         private(set) var calls = 0

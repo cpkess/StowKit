@@ -18,6 +18,105 @@ import FoundationModels
         reader = nil; repository = nil
         try? FileManager.default.removeItem(at: root)
     }
+
+    func testServerConfigurationIsLocalByDefaultAndBoundToArchive() async throws {
+        let suite = "ReaderTest-\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        let settings = ReaderSettings(archive: id, defaults: defaults)
+        XCTAssertFalse(settings.config.enabled)
+        XCTAssertNil(settings.visionServer())
+        var choice = ModelConfigurationChoice()
+        choice.model = "synthetic"
+        choice.routing = .difficult
+        try settings.save(choice, token: nil)
+        XCTAssertEqual(ReaderSettings(archive: id, defaults: defaults).config, choice)
+        XCTAssertFalse(ReaderSettings(archive: UUID(), defaults: defaults).config.enabled)
+        XCTAssertNil(settings.visionServer())
+        choice.routing = .manual
+        choice.images = true
+        try settings.save(choice, token: nil)
+        XCTAssertNil(settings.visionServer())
+        XCTAssertNotNil(settings.visionServer(forced: true))
+        settings.requestImages(id)
+        XCTAssertTrue(settings.wantsImages(id))
+        settings.finishImages(id)
+        XCTAssertFalse(settings.wantsImages(id))
+        settings.force([id])
+        let requested = settings.takeRequest(id)
+        XCTAssertTrue(requested)
+        XCTAssertFalse(settings.takeRequest(id))
+        for base in ["http://example.com/v1", "http://localhost@outside.invalid/v1",
+                     "file:///tmp", "http://localhost:1234/v1?key=abc", "http://127.0.0.1.example.org:80"] {
+            choice.base = base
+            XCTAssertThrowsError(try choice.endpoint("models"))
+        }
+        choice.base = "https://example.com/engine/v1/"
+        XCTAssertEqual(try choice.endpoint("models").absoluteString, "https://example.com/engine/v1/models")
+    }
+
+    func testCompatibleRequestBodiesAndAuthentication() async throws {
+        for host in [ModelHost.studio, .ollama, .strata] {
+            var choice = ModelConfigurationChoice()
+            choice.host = host
+            choice.base = host.url
+            choice.model = "text-test"
+            choice.visionModel = "image-test"
+            let server = ModelServer(config: choice, token: "synthetic-key")
+            let request = try server.chatRequest(system: "instructions", prompt: "fixture")
+            XCTAssertEqual(request.url?.absoluteString, host.url + "/chat/completions")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-key")
+            let payload = try XCTUnwrap(request.httpBody)
+            XCTAssertFalse(String(decoding: payload, as: UTF8.self).contains("synthetic-key"))
+            let text = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+            XCTAssertEqual(text["model"] as? String, "text-test")
+            XCTAssertEqual(text["stream"] as? Bool, false)
+            let page = try server.chatRequest(system: "instructions", prompt: "fixture", image: Data([1,2,3]))
+            let image = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(page.httpBody)) as? [String: Any])
+            XCTAssertEqual(image["model"] as? String, "image-test")
+            let messages = try XCTUnwrap(image["messages"] as? [[String: Any]])
+            let parts = try XCTUnwrap(messages.last?["content"] as? [[String: Any]])
+            XCTAssertEqual((parts.last?["image_url"] as? [String:String])?["url"], "data:image/jpeg;base64,AQID")
+        }
+    }
+
+    func testModelOutputCannotChooseConfidenceOrInventAmounts() async throws {
+        let text = "Insurance policy. Policy number ABC123. Coverage period 2026."
+        let input = UnderstandingInput(document: try seed(text), text: text, collections: ["Insurance", "Home"], truncated: false)
+        let server = ModelServer(config: .init(), token: "")
+        let answer = try await server.parse(#"{"title":"House insurance","collection":"Insurance","evidence":"Policy number ABC123","correspondent":"Imaginary LLC","amount":"$912.22","confidence":1,"dueOn":"2026-10-01"}"#, input: input)
+        XCTAssertEqual(answer.collection, "Insurance")
+        XCTAssertEqual(answer.confidence, 0.7)
+        XCTAssertNil(answer.dueOn)
+        XCTAssertNil(answer.amount)
+        XCTAssertEqual(answer.correspondent, "")
+        for bad in ["not JSON", "{}", #"{"collection":"Other","title":"House","evidence":"Insurance policy"}"#,
+                    #"{"collection":"Home","title":"House","evidence":"Rent payment"}"#] {
+            do { _ = try await server.parse(bad, input: input); XCTFail("Accepted unsupported answer") }
+            catch ServerFailure.response {}
+        }
+        XCTAssertFalse(AssistedUnderstanding.needsHelp(answer, input: input))
+        XCTAssertTrue(AssistedUnderstanding.needsHelp(DocumentUnderstanding(), input: input))
+    }
+
+    func testOfflineServerFallsBackToLocalRules() async throws {
+        let suite = "ReaderTest-\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = ReaderSettings(archive: UUID(), defaults: defaults)
+        var choice = ModelConfigurationChoice()
+        choice.routing = .preferred
+        choice.base = "http://127.0.0.1:1/v1"
+        choice.model = "unavailable"
+        try settings.save(choice, token: nil)
+        let document = try seed()
+        await run(provider: AssistedUnderstanding(settings: settings, builtIn: RuleBasedProvider()))
+        let result = try XCTUnwrap(repository.analysis(document.id)?.snapshot.result)
+        XCTAssertEqual(result.provider, "Local rules")
+        XCTAssertEqual(result.collection, "Insurance")
+        XCTAssertTrue(result.note.contains("configured model"))
+    }
     private func seed(_ text: String = "Insurance policy. Policy number ABC123. Coverage period 2026.") throws -> HouseholdDocument {
         let id = UUID(), date = Date()
         let document = HouseholdDocument(id: id, archiveID: repository.archiveID, title: "scan", originalFilename: "scan.pdf", documentDate: date, importedAt: date, modifiedAt: date, contentType: "com.adobe.pdf", contentHash: id.uuidString, fileSize: 100, relativePath: "synthetic")

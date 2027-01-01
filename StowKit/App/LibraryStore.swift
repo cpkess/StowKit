@@ -127,6 +127,7 @@ final class LibraryStore {
     @ObservationIgnored private var importer: DocumentImporter?
     @ObservationIgnored private var pendingURLs: [URL] = []
     private(set) var inboxFolder: InboxFolder?
+    private(set) var readerSettings: ReaderSettings?
     @ObservationIgnored private var sharedInbox: InboxFolder?
     @ObservationIgnored private var shareObserver: NSObjectProtocol?
     var canReceiveFiles: Bool { isReady && !isLoading && !switchingArchive && !cloudReadOnly && !cloudAccessSuspended }
@@ -561,6 +562,8 @@ final class LibraryStore {
                 cloudAccessSuspended = true
                 cloudReadOnly = true
             }
+            let settings = ReaderSettings(archive: repository.archiveID, defaults: isolatedDefaults ?? .standard)
+            readerSettings = settings
             let importer = DocumentImporter(repository: repository, storage: storage)
             self.repository = repository
             self.importer = importer
@@ -586,13 +589,16 @@ final class LibraryStore {
             try await textSearchService?.recoverProcessingQueue()
             try await textSearchService?.recoverAnalysisQueue()
             if let reader = textSearchService {
-                intelligenceProcessor = DocumentIntelligenceProcessor(repository: repository, reader: reader, onUpdate: { [weak self] id in
+                intelligenceProcessor = DocumentIntelligenceProcessor(repository: repository, reader: reader, provider: AssistedUnderstanding(settings: settings), onUpdate: { [weak self] id in
                     self?.analysisDidUpdate(id)
                 }, onError: { [weak self] in self?.errorMessage = $0 })
             }
             refreshProcessingOverview()
-            processor = DocumentProcessor(repository: repository, storage: storage, onUpdate: { [weak self] snapshot in
+            processor = DocumentProcessor(repository: repository, storage: storage, extractor: OCRService(settings: settings), onUpdate: { [weak self] snapshot in
                 self?.processing[snapshot.id] = snapshot
+                if [.complete, .paused, .failed].contains(snapshot.state) {
+                    self?.readerSettings?.finishImages(snapshot.id)
+                }
                 if snapshot.state == .complete, self?.processingEnabled == true { self?.intelligenceProcessor?.start() }
                 if snapshot.state == .complete || snapshot.state == .failed || snapshot.state == .paused {
                     self?.refreshProcessingOverview()
@@ -806,7 +812,35 @@ final class LibraryStore {
             if !report.issues.isEmpty { importReport = report }
         }
     }
-    /// Reads the selected documents from scratch, discarding the text and suggestions held for them.
+    func useModelForSelection() {
+        guard let readerSettings, readerSettings.config.enabled, allowCloudEdit(), let repository else { return }
+        do {
+            for id in selectedIDs {
+                guard let doc = try repository.document(id), doc.trashedAt == nil else { continue }
+                try repository.requestAnalysis(id)
+                readerSettings.force([id])
+            }
+            refreshProcessingOverview()
+            if processingEnabled { intelligenceProcessor?.start() }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    func rereadWithVisionModel() {
+        guard let readerSettings, readerSettings.allowsImages, allowCloudEdit(), let repository else { return }
+        do {
+            for id in selectedIDs {
+                guard let doc = try repository.document(id), doc.trashedAt == nil,
+                      let job = try repository.processingJob(id), !job.snapshot.state.isActive else { continue }
+                processing[id] = try repository.retryProcessing(id, restart: true)
+                readerSettings.requestImages(id)
+                readerSettings.force([id])
+            }
+            refreshTextSearch()
+            if processingEnabled { processor?.start() }
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Rebuild the selected documents’ text and suggestions from the originals.
     func readTextAgain() {
         for id in selectedIDs { retryProcessing(id, restart: true) }
     }

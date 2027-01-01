@@ -5,7 +5,7 @@ struct ProcessingInspector: View {
     let snapshot: ProcessingSnapshot?
     let service: TextSearchService?
     let isTrashed: Bool
-    /// True when Apple Intelligence read some of this document's text from the page image.
+    /// True when a model read some of this document's text from the page image.
     var readByModel = false
     let retry: (Bool) -> Void
     @State private var showText = false
@@ -33,7 +33,7 @@ struct ProcessingInspector: View {
                     .disabled(snapshot?.state.isActive == true || snapshot?.state == .queued || isTrashed)
             }
             if readByModel {
-                Label("Text read by Apple Intelligence from the page image, because macOS couldn’t read it. Check it before relying on the details.",
+                Label("A model transcribed one or more page images. Check the text against the original before relying on it.",
                       systemImage: "sparkles")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -76,7 +76,7 @@ struct ProcessingInspector: View {
     static func completeCaption(pages: Int, scanned: Int) -> String {
         let pageText = pages == 1 ? "1 page" : "\(pages) pages"
         let scans = scanned == 0 ? "" : scanned == pages ? ", all scanned" : ", \(scanned) scanned"
-        return "Searchable text from \(pageText)\(scans), read on this Mac."
+        return "Searchable text from \(pageText)\(scans)."
     }
 }
 

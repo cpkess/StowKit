@@ -50,6 +50,16 @@ struct StowKitApp: App {
                 Button("Read Text Again") { library.readTextAgain() }
                     .keyboardShortcut("r", modifiers: [.command, .option])
                     .disabled(!library.isReady || library.selectedIDs.isEmpty)
+                Button("Reread with Vision Model…") {
+                    let alert = NSAlert()
+                    alert.messageText = "Reread selected documents with the vision model?"
+                    alert.informativeText = "This rebuilds saved text and sends every page image of the selected documents to the server in Reading settings. Check model transcriptions against the originals. Documents already being read are skipped."
+                    alert.addButton(withTitle: "Reread")
+                    alert.addButton(withTitle: "Cancel")
+                    if alert.runModal() == .alertFirstButtonReturn { library.rereadWithVisionModel() }
+                }.disabled(!library.canReceiveFiles || library.selectedIDs.isEmpty || library.readerSettings?.allowsImages != true)
+                Button("Suggest with Configured Model") { library.useModelForSelection() }
+                    .disabled(!library.canReceiveFiles || library.selectedIDs.isEmpty || library.readerSettings?.config.enabled != true)
                 Button("Organize Inbox…") { library.showInbox(); library.showOrganizeInbox = true }
                     .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(!library.canReceiveFiles || library.inboxCount == 0)
                 Button("Import from paperless-ngx…") { library.importPaperless() }
@@ -70,6 +80,10 @@ struct StowKitApp: App {
                     ProcessingOptions()
                 }.formStyle(.grouped)
                     .tabItem { Label("Imports", systemImage: "tray.and.arrow.down") }
+                Group {
+                    if let settings = library.readerSettings { ReaderSettingsView(settings: settings) }
+                    else { Text("Open a library to configure document reading.") }
+                }.tabItem { Label("Reading", systemImage: "text.viewfinder") }
                 Form { CloudSettingsView(library: library) }.formStyle(.grouped)
                     .tabItem { Label("iCloud", systemImage: "icloud") }
                 FilingRulesView(library: library)
@@ -77,7 +91,7 @@ struct StowKitApp: App {
                 Form {
                     Section("Archive") {
                         Text("Your originals are never changed. Opening one gives you a separate copy to edit.")
-                        Text("Documents in Trash can be restored and still use disk space. Text is read on this Mac, and suggestions come from Apple Intelligence when it is available, or from StowKit's built-in rules.")
+                        Text("Documents in Trash can be restored and still use disk space. Check Reading settings to see which models can receive text and images.")
                             .foregroundStyle(.secondary)
                         LabeledContent("Documents", value: "\(library.statistics.documents)")
                         ArchiveUsageView(library: library)
