@@ -12,6 +12,8 @@ A signed verification build took a read-only database snapshot of a live Beta 8 
 
 Apple accepted the universal Gamergrams app (`2025904f-ca90-4947-9f98-ff60af4922b4`) and disk image (`07bec7a2-4ee7-497f-a43a-ad8bc4f418be`). Both stapled tickets validated. Gatekeeper accepted the mounted app. Its executable and Share extension matched the export. Sparkle verified both signatures. DMG SHA-256 `d93f5b5c2c1c7f5db918998b8633e47dcb196cd708b6350cc2ff1a4b5765b1c1`.
 
+The [public Beta 9 downloads](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-beta.9) matched the local artifacts byte for byte. Sparkle verified the downloaded DMG and feed. Beta 8 (21) found the release through Check for Updates, downloaded it and relaunched into Beta 9 (22). Active and Trash counts were unchanged and iCloud reported up to date. A second check reported the newest version. Gatekeeper accepted the installed app and its main and Share executables matched the export. The stable release remained v1.6.1.
+
 Remaining coverage includes a clean second Mac, an encrypted removable drive, forced termination, large cloud-only libraries and Intel execution.
 
 ## StowKit 2.0 Beta 8 distribution (21)
