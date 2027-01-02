@@ -5,6 +5,7 @@ import AppKit
 struct StowKitApp: App {
     @NSApplicationDelegateAdaptor(StowKitAppDelegate.self) private var appDelegate
     private var library: LibraryStore { appDelegate.library }
+    @FocusedValue(\.focusSettingsSearch) private var focusSettingsSearch
     @State private var updater = Updater()
     /// The library, unless a Debug build was asked for the OCR probe instead.
     @ViewBuilder private var main: some View {
@@ -43,7 +44,8 @@ struct StowKitApp: App {
                 Button("Search Everywhere") {
                     NotificationCenter.default.post(name: .stowKitGlobalSearch, object: nil)
                 }.keyboardShortcut("f", modifiers: [.command, .shift])
-                Button("Search Current View") {
+                Button(focusSettingsSearch == nil ? "Search Current View" : "Search Settings") {
+                    if let focusSettingsSearch { focusSettingsSearch(); return }
                     NotificationCenter.default.post(name: .stowKitSearch, object: nil)
                 }.keyboardShortcut("f")
                 Divider()
@@ -53,7 +55,7 @@ struct StowKitApp: App {
                 Button("Reread with Vision Model…") {
                     let alert = NSAlert()
                     alert.messageText = "Reread selected documents with the vision model?"
-                    alert.informativeText = "This rebuilds saved text and sends every page image of the selected documents to the server in Reading settings. Check model transcriptions against the originals. Documents already being read are skipped."
+                    alert.informativeText = "This rebuilds saved text and sends every page image of the selected documents to the server in Settings → Reading & AI. Check model transcriptions against the originals. Documents already being read are skipped."
                     alert.addButton(withTitle: "Reread")
                     alert.addButton(withTitle: "Cancel")
                     if alert.runModal() == .alertFirstButtonReturn { library.rereadWithVisionModel() }
@@ -80,39 +82,8 @@ struct StowKitApp: App {
             IntakeMenu(library: library)
         }
         Settings {
-            TabView {
-                Form {
-                    InboxFolderSettingsView(library: library)
-                    ProcessingOptions()
-                }.formStyle(.grouped)
-                    .tabItem { Label("Imports", systemImage: "tray.and.arrow.down") }
-                Group {
-                    if let settings = library.readerSettings { ReaderSettingsView(settings: settings) }
-                    else { Text("Open a library to configure document reading.") }
-                }.tabItem { Label("Reading", systemImage: "text.viewfinder") }
-                Form { CloudSettingsView(library: library) }.formStyle(.grouped)
-                    .tabItem { Label("iCloud", systemImage: "icloud") }
-                FilingRulesView(library: library)
-                    .tabItem { Label("Rules", systemImage: "line.3.horizontal.decrease.circle") }
-                Form {
-                    Section("Archive") {
-                        Text("Your originals are never changed. Opening one gives you a separate copy to edit.")
-                        Text("Documents in Trash can be restored and still use disk space. Check Reading settings to see which models can receive text and images.")
-                            .foregroundStyle(.secondary)
-                        LabeledContent("Documents", value: "\(library.statistics.documents)")
-                        ArchiveUsageView(library: library)
-                        Button("Export Archive…") { library.exportArchive() }.disabled(!library.isReady || library.exportProgress != nil)
-                        Text("Export saves readable files outside Trash. Use File → Backup & Restore for a full copy with Trash, rules, saved views and searchable text. Deletions sync through iCloud.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Button(library.isRebuildingIndex ? "Rebuilding Search Index…" : "Rebuild Search Index") { library.rebuildSearchIndex() }
-                            .disabled(!library.isReady || library.isRebuildingIndex)
-                        Text("Archive location").font(.caption).foregroundStyle(.secondary)
-                        Text(library.storage.root.path).font(.caption).textSelection(.enabled)
-                    }
-                    UpdateSettingsView(updater: updater)
-                }.formStyle(.grouped)
-                    .tabItem { Label("Archive", systemImage: "archivebox") }
-            }.id(library.storage.root).frame(width: 620, height: 560)
+            LibrarySettingsView(library: library, updater: updater)
+                .id(library.storage.root)
         }
     }
 }

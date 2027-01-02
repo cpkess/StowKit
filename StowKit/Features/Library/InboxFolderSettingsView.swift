@@ -3,6 +3,7 @@ import AppKit
 
 struct InboxFolderSettingsView: View {
     @Bindable var library: LibraryStore
+    var setup = false
     @State private var checking = false
     private struct Proposal: Identifiable {
         let id = UUID()
@@ -16,7 +17,18 @@ struct InboxFolderSettingsView: View {
     @State private var problem: String?
     @State private var stop = false
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if library.isRestoredCopy {
+            Section("Automatic imports are off") {
+                Text("Return to the main library to set up imports. A restored copy stays separate.")
+            }
+        } else {
+            scanFolder
+            if !setup { mail }
+        }
+    }
+
+    private var scanFolder: some View {
         Section("Scan folder") {
             if let inbox = library.inboxFolder, let url = inbox.url {
                 HStack {
@@ -88,7 +100,10 @@ struct InboxFolderSettingsView: View {
             Text("Automatic imports stop. Your archive and the files in this folder stay where they are.")
         }
 
-        if let inbox = library.inboxFolder, let scan = inbox.url {
+    }
+
+    @ViewBuilder private var mail: some View {
+        if let inbox = library.inboxFolder, inbox.url != nil {
             Section("Apple Mail") {
                 Toggle("Import attachments from the StowKit mailbox", isOn: Binding(
                     get: { inbox.mailEnabled }, set: { inbox.setMailEnabled($0) }))
@@ -101,32 +116,17 @@ struct InboxFolderSettingsView: View {
                         .disabled(inbox.scanning || inbox.paused || !library.canConfigureFolder)
                 }
             }
-            Section("Processed folder") {
-                ProcessedFolderPicker(scan: scan, custom: inbox.customProcessedFolder,
-                                      unavailable: inbox.needsProcessedReconnect,
-                                      canChange: library.canConfigureFolder && !inbox.scanning,
-                                      showOpen: true) { try inbox.setProcessedFolder($0) }
-                Text("Verified files and duplicates move here. Changing this folder leaves previous files in place.")
-                    .font(.caption).foregroundStyle(.secondary)
+        } else {
+            Section("Apple Mail") {
+                Text("Choose a scan folder above to import attachments from Apple Mail.")
+                    .foregroundStyle(.secondary)
             }
-            Section("Filing and metadata") {
-                FilingPreferences(options: Binding(get: { inbox.filing }, set: { inbox.configure($0) }))
-                    .disabled(inbox.scanning || !library.canConfigureFolder)
-                Text("Use Reprocess Library to apply new settings to older files. Anyone with folder access can read the saved details.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if let refiling = inbox.refiling {
-                ReprocessLibraryView(inbox: inbox, refiling: refiling, allowed: library.canReceiveFiles)
-            }
-        }
-        Section("Portable metadata") {
-            RecoveryControls(library: library)
         }
     }
 
     private func confirmFolder(_ folder: URL, existing: Int) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Set up automatic imports").font(.title2.bold())
+            Text("Review your folders").font(.title2.bold())
             Label(folder.lastPathComponent, systemImage: "folder").font(.headline)
             Text("StowKit will import \(existing) existing \(existing == 1 ? "file" : "files") and future scans \(target).")
                 .fixedSize(horizontal: false, vertical: true)
@@ -134,8 +134,12 @@ struct InboxFolderSettingsView: View {
             Text("Processed folder").font(.headline)
             ProcessedFolderPicker(scan: folder, custom: pendingProcessed, unavailable: false,
                                   canChange: true, showOpen: false) { pendingProcessed = $0; setupProblem = nil }
-            FilingPreferences(options: $pendingOptions)
-            Text("Anyone with destination access can read the saved files and details.")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    FilingPreferences(options: $pendingOptions)
+                }.padding(4)
+            }.frame(height: 255)
+            Text("Anyone with access to the processed folder can read these files and details.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let setupProblem { Text(setupProblem).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
             HStack {
@@ -149,7 +153,7 @@ struct InboxFolderSettingsView: View {
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(!library.canConfigureFolder)
             }
-        }.padding(22).frame(width: 520)
+        }.padding(22).frame(width: 550)
     }
 
     private func chooseFolder() {
@@ -180,6 +184,41 @@ struct InboxFolderSettingsView: View {
     private var target: String {
         if library.isSharedArchive { return "into the shared household, where other members can see them" }
         return library.cloudEnabled ? "into your iCloud archive, including text and details" : "into your archive on this Mac"
+    }
+}
+
+struct ProcessedFilesSettings: View {
+    @Bindable var library: LibraryStore
+
+    var body: some View {
+        if library.isRestoredCopy {
+            Section("Processed files are paused") {
+                Text("Return to the main library to manage processed files. A restored copy won’t move or rename them.")
+            }
+        } else if let inbox = library.inboxFolder, let scan = inbox.url {
+            Section("Processed folder") {
+                ProcessedFolderPicker(scan: scan, custom: inbox.customProcessedFolder,
+                                      unavailable: inbox.needsProcessedReconnect,
+                                      canChange: library.canConfigureFolder && !inbox.scanning,
+                                      showOpen: true) { try inbox.setProcessedFolder($0) }
+                Text("Verified files and duplicates move here. Changing this folder leaves previous files in place.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Names and document details") {
+                FilingPreferences(options: Binding(get: { inbox.filing }, set: { inbox.configure($0) }))
+                    .disabled(inbox.scanning || !library.canConfigureFolder)
+                Text("Use Reprocess Library to apply new settings to older files. Anyone with folder access can read the saved details.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let refiling = inbox.refiling {
+                ReprocessLibraryView(inbox: inbox, refiling: refiling, allowed: library.canReceiveFiles)
+            }
+        } else {
+            Section("Processed folder") {
+                Text("Choose a scan folder first. You can then choose where finished files go and how they’re named.")
+                Button("Set Up Scan Folder…") { library.settingsNavigation.open(.imports) }
+            }
+        }
     }
 }
 
@@ -252,20 +291,22 @@ private struct FilingPreferences: View {
     @Binding var options: FilingOptions
     var body: some View {
         Picker("Group files by", selection: $options.grouping) {
-            ForEach(FilingOptions.Layout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            ForEach(FilingOptions.Layout.allCases, id: \.self) { Text($0 == .senderYear ? "Sender → Year" : $0.rawValue).tag($0) }
         }
-        Picker("Processed filename", selection: $options.filenameStyle) {
-            ForEach(FilingOptions.Naming.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        Picker("File name", selection: $options.filenameStyle) {
+            ForEach(FilingOptions.Naming.allCases, id: \.self) { Text($0 == .full ? "Date – Sender – Title" : $0.rawValue).tag($0) }
         }
+        LabeledContent("Example", value: options.examplePath)
+            .font(.callout).foregroundStyle(.secondary)
         if options.filenameStyle != .keep || options.grouping == .senderYear {
             Text("Names are visible to anyone with folder access. Reprocess Library previews existing files. Later edits can rename files when automatic updates are on.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        Picker("Metadata storage", selection: $options.storage) {
-            ForEach(FilingOptions.Storage.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+        Picker("Save document details", selection: $options.storage) {
+            ForEach(FilingOptions.Storage.allCases, id: \.self) { mode in Text(mode.settingsLabel).tag(mode) }
         }
         if options.storage == .database {
-            Text("No new metadata is written to files. Existing sidecars move with their documents.")
+            Text("New details stay in StowKit. Existing .xmp files move with their documents.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
             Text(options.storage == .automatic
@@ -276,14 +317,14 @@ private struct FilingPreferences: View {
             Toggle("Include details for protected PDFs", isOn: $options.includeProtected)
             Text(options.includeProtected
                  ? "Protected PDF details will be readable in a separate file without a password. Anyone with folder access can read them."
-                 : "Signed, encrypted and form PDFs stay unchanged. Their sidecars contain only an ID and fingerprint.")
+                 : "Signed, encrypted and form PDFs stay unchanged. Their .xmp files only identify the matching document.")
                 .font(.caption).foregroundStyle(options.includeProtected ? Color.orange : .secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-private struct RecoveryControls: View {
+struct RecoveryControls: View {
     @Bindable var library: LibraryStore
     @State private var report: MetadataRecovery.Report?
     @State private var root: URL?
@@ -294,12 +335,12 @@ private struct RecoveryControls: View {
 
     var body: some View {
         HStack {
-            Button("Check Folder for Metadata…") {
+            Button("Recover Details from Files…") {
                 let panel = NSOpenPanel()
                 panel.canChooseDirectories = true
                 panel.canChooseFiles = false
                 panel.prompt = "Check Folder"
-                panel.message = "Find embedded metadata and matching XMP files, including in subfolders. Checking makes no changes."
+                panel.message = "Look for saved document details inside files and in matching .xmp files. Checking makes no changes."
                 if panel.runModal() == .OK, let picked = panel.url {
                     root = picked
                     message = nil
@@ -308,12 +349,12 @@ private struct RecoveryControls: View {
             }.disabled(busy || !library.canReceiveFiles || library.inboxFolder?.refiling?.blocked == true)
             if busy { ProgressView().controlSize(.small) }
         }
-        Text("Restore missing documents, update existing metadata or reconnect a separated XMP file.")
+        Text("Check a folder for missing documents or reconnect a document to its .xmp details file. You can review the results first.")
             .font(.caption).foregroundStyle(.secondary)
             .sheet(isPresented: $showReport) {
                 if let report, let root {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Portable metadata").font(.title2.bold())
+                        Text("Recover details from files").font(.title2.bold())
                         Text(root.path).font(.caption).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle)
                         Text("\(report.ready.count) verified · \(report.orphans.count) without a document · \(report.problems.count) skipped")
                         Text("Restore adds missing documents and keeps existing library details. Files stay in this folder.")
@@ -339,13 +380,13 @@ private struct RecoveryControls: View {
                             Button("Done") { showReport = false }.keyboardShortcut(.cancelAction)
                             Spacer()
                             if let options = library.inboxFolder?.filing, options.storage != .database {
-                                Button("Update Metadata…") { confirmRefresh = true }.disabled(report.ready.isEmpty)
-                                    .confirmationDialog("Update metadata in this folder?", isPresented: $confirmRefresh) {
+                                Button("Update File Details…") { confirmRefresh = true }.disabled(report.ready.isEmpty)
+                                    .confirmationDialog("Update document details in this folder?", isPresented: $confirmRefresh) {
                                         Button("Update Verified Files") {
                                             run(root) { await library.refreshPortableMetadata(report.ready, options: options) }
                                         }
                                     } message: {
-                                        Text("This writes current library details into matching files or their sidecars using your Imports settings. Anyone with folder access can read them.")
+                                        Text("This writes current library details into matching files or their .xmp files using your Processed Files settings. Anyone with folder access can read them.")
                                     }
                             }
                             Button("Restore Missing") { run(root) { await library.recoverDocuments(report.ready) } }
@@ -390,5 +431,29 @@ private struct RecoveryControls: View {
             do { let result = try await action(); message = result.isEmpty ? nil : result }
             catch { message = error.localizedDescription }
         }
+    }
+}
+
+extension FilingOptions.Storage {
+    // Keep the original raw values for previously saved folder preferences.
+    var settingsLabel: String {
+        switch self {
+        case .automatic: "In files when possible"
+        case .sidecar: "In separate .xmp files"
+        case .database: "Only in StowKit"
+        }
+    }
+}
+
+extension FilingOptions {
+    /// Use the real naming rules, without revealing a document from this library.
+    var examplePath: String {
+        let date = Calendar.current.date(from: DateComponents(year: 2026, month: 5, day: 4)) ?? .now
+        let sample = HouseholdDocument(id: UUID(), archiveID: UUID(), title: "Oil change",
+            originalFilename: "Scan.pdf", correspondent: "Main Street Garage",
+            documentDate: date, importedAt: date, modifiedAt: date, collections: ["Vehicles"],
+            contentType: "com.adobe.pdf", contentHash: "", fileSize: 0, relativePath: "Scan.pdf")
+        let name = filename(for: sample, source: URL(fileURLWithPath: "/Scan.pdf"), protected: false)
+        return (directories(for: sample, protected: false) + [name]).joined(separator: " / ")
     }
 }

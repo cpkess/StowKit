@@ -8,14 +8,14 @@ struct FilingRulesView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Rules file documents automatically once their text is read. They take priority over model suggestions and preserve fields you edited yourself.")
+            Text("Use rules to sort documents after StowKit reads them. Rules take priority over AI suggestions and keep your manual edits.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             List(selection: $selection) {
                 ForEach(library.filingRules) { rule in
                     HStack(alignment: .top) {
                         Toggle("", isOn: Binding(get: { rule.enabled }, set: { enabled in
                             var changed = rule; changed.enabled = enabled; library.saveRule(changed)
-                        })).labelsHidden().toggleStyle(.checkbox)
+                        })).labelsHidden().toggleStyle(.checkbox).accessibilityLabel("Enable \(rule.name.isEmpty ? "Untitled Rule" : rule.name)")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(rule.name.isEmpty ? "Untitled Rule" : rule.name).font(.headline)
                             Text(Self.summary(rule)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -35,7 +35,7 @@ struct FilingRulesView: View {
             .overlay {
                 if library.filingRules.isEmpty {
                     ContentUnavailableView("No Rules", systemImage: "line.3.horizontal.decrease.circle",
-                        description: Text("Add a rule such as “sender contains NovoCare → Medical”."))
+                        description: Text("Add a rule such as “sender contains Electric Company → Home”."))
                 }
             }
             HStack {

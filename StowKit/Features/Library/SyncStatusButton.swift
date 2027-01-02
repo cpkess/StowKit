@@ -5,6 +5,7 @@ import SwiftUI
 struct SyncStatusButton: View {
     @Bindable var library: LibraryStore
     @State private var open = false
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         Button { open.toggle() } label: {
@@ -42,7 +43,11 @@ struct SyncStatusButton: View {
             }
             if library.cloudBusy { ProgressView().controlSize(.small) }
             Divider()
-            SettingsLink { Text("Settings…") }.buttonStyle(.link)
+            Button("iCloud Settings…") {
+                open = false
+                library.settingsNavigation.open(.cloud)
+                openSettings()
+            }.buttonStyle(.link)
         }.padding(14)
     }
 }

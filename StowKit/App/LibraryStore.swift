@@ -150,6 +150,7 @@ final class LibraryStore {
     var canReceiveFiles: Bool { isReady && !isLoading && !switchingArchive && !cloudReadOnly && !cloudAccessSuspended }
     private var switchingArchive = false
     var isSharedArchive = false
+    var settingsNavigation = SettingsNavigation()
     var showProcessingSetup = false
     var canConfigureFolder: Bool { canReceiveFiles && inboxFolder != nil && inboxFolder?.refiling?.blocked != true }
     var inboxFolderURL: URL? { inboxFolder?.url }
@@ -1202,7 +1203,7 @@ final class LibraryStore {
                 if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     documents = []; snippets = [:]; totalResults = 0
                 }
-                textSearchError = "Search unavailable. \(error.localizedDescription) Use Rebuild Search Index in Settings to try again."
+                textSearchError = "Search unavailable. \(error.localizedDescription) Go to Settings → Storage & Search and choose Rebuild Search Index."
             }
         }
     }

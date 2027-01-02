@@ -1,5 +1,15 @@
 # Validation
 
+## StowKit 2.0 RC 1 development (23)
+
+The Apple silicon suite passed 276 tests in 175 seconds under a separate application identity. New tests cover category search, direct links, decoding the original file detail choices and previewing folder layouts. The test logs include intermittent Core Data file-open diagnostics also present in Beta 9 test runs. Their cause remains unconfirmed.
+
+After moving custom-field decoding into the sync layer, 61 focused checks passed across settings, search, cloud and recovery. An isolated test window rendered all eight categories at 830 × 560, plus a disconnected folder and empty search. The captures showed the processed file example and the setup prompt. Some SwiftUI elements including the selected row and header were absent from offscreen captures. The live desktop connection expired before interactive checks.
+
+With 50,000 synthetic records, building the search index took 18.97 seconds and reopening it took 1.81 ms. Across 30 queries the median was 45.6 ms and p95 was 263.8 ms. The first 50 IDs took 2.92 ms. The cache occupied 468.6 MB. This measures the index separately from importing, OCR and UI rendering.
+
+Pending checks include live keyboard and VoiceOver navigation, migration on a second Mac, signed installer validation and the Beta 9 upgrade.
+
 ## StowKit 2.0 Beta 9 distribution (22)
 
 The full Apple silicon run passed 271 hosted tests in 137.6 seconds. A separate 14-test export and recovery run included one additional scheduler test. Two scheduler instances using the same isolated preferences and folder produced exactly one overdue backup. The backup and restore screens were rendered with fictional data.
@@ -1478,7 +1488,7 @@ The development Mac runs macOS 15.7.3. Foundation Models code builds against the
 Run from the repository root:
 
 ```sh
-xcrun swiftc -O StowKit/Models/Document.swift StowKit/Models/Search.swift StowKit/Services/FullTextIndex.swift scripts/search-benchmark.swift -o /tmp/stowkit-search-benchmark
+xcrun swiftc -O StowKit/Models/Document.swift StowKit/Models/Search.swift StowKit/Models/LibraryFilter.swift StowKit/Services/FullTextIndex.swift scripts/search-benchmark.swift -o /tmp/stowkit-search-benchmark
 /tmp/stowkit-search-benchmark 50000
 ```
 

@@ -18,13 +18,14 @@ struct ReaderSettingsView: View {
 
     var body: some View {
         Form {
-            Section("Text recognition") {
-                Label("Enhanced scan reading", systemImage: "text.viewfinder")
-                Text("StowKit uses PDF text and Apple Vision first. Weak scans get additional passes for contrast, small print and rotation. Model transcriptions require review.")
+            Section("On this Mac") {
+                IntelligenceAvailability()
+                Label("Text recognition", systemImage: "text.viewfinder")
+                Text("StowKit reads PDF text and looks for words in scans. It retries faint, small or sideways text automatically. Review any pages read by an AI model.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            Section("Model server") {
-                Picker("Use a model server for", selection: $choice.routing) {
+            Section("Optional AI server") {
+                Picker("Use an AI server", selection: $choice.routing) {
                     ForEach(ModelConfigurationChoice.Routing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 Text(choice.routing == .off ? "Apple Intelligence and built-in rules handle suggestions on this Mac." :
@@ -42,7 +43,7 @@ struct ReaderSettingsView: View {
                         choice.images = false
                         reset()
                     }
-                    TextField("Base URL", text: $choice.base, prompt: Text("http://127.0.0.1:1234/v1"))
+                    TextField("Server address", text: $choice.base, prompt: Text("http://127.0.0.1:1234/v1"))
                         .onChange(of: choice.base) { _, _ in reset() }
                     HStack {
                         SecureField("API key", text: $secret, prompt: Text(clear ? "Will remove saved key" : "Optional · blank keeps saved key"))
@@ -52,11 +53,11 @@ struct ReaderSettingsView: View {
                         model("Model", id: $choice.model, prompt: "Model ID")
                         Button("Find Models") { check(list: true) }
                     }
-                    Toggle(choice.routing == .manual ? "Allow manual vision-model rereads" : "Use a vision model for difficult page images", isOn: $choice.images)
+                    Toggle(choice.routing == .manual ? "Let me send selected pages as images" : "Send hard-to-read pages as images", isOn: $choice.images)
                     if choice.images {
                         model("Vision model", id: $choice.visionModel, prompt: "Same as above")
                     }
-                    Text("This archive’s extracted text and collection names\(choice.images ? ", plus images of difficult or explicitly selected pages," : "") go to the selected server. Even a local server can log or forward data. Use only a trusted endpoint. Keys stay in Keychain.")
+                    Text("This library’s document text and collection names\(choice.images ? ", plus images of difficult or explicitly selected pages," : "") go to the selected server. Even a local server can log or forward data. Only use a server you trust. Keys stay in Keychain.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     Button("Test with Sample Document") { check(list: false) }
                 }
@@ -71,8 +72,10 @@ struct ReaderSettingsView: View {
                     Button("Save Settings") { save() }
                         .buttonStyle(.borderedProminent).disabled(busy)
                 }
-                Text("In File, choose Reread with Vision Model for selected scans or Suggest with Configured Model to use existing text.")
-                    .font(.caption).foregroundStyle(.secondary)
+                if choice.routing != .off {
+                    Text("In File, choose Reread with Vision Model for selected scans or Suggest with Configured Model to use existing text.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }.formStyle(.grouped)
         .onChange(of: choice) { _, _ in if !busy && choice != settings.config { message = "Unsaved changes"; failed = false } }
@@ -95,7 +98,7 @@ struct ReaderSettingsView: View {
         do {
             if choice.routing == .off { choice.images = false }
             try settings.save(choice, token: choice.routing == .off ? nil : token)
-            message = "Saved for this archive on this Mac."
+            message = "Saved for this library on this Mac."
             secret = ""
             clear = false
             failed = false

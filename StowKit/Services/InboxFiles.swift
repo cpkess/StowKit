@@ -11,7 +11,7 @@ enum InboxFiles {
             switch self {
             case .sameFolder: "Choose a processed folder different from the scan folder."
             case .managed: "Choose a folder outside StowKit’s archive."
-            case .unavailable: "StowKit can’t write to the processed folder. Reconnect it or choose another folder in Settings → Imports."
+            case .unavailable: "StowKit can’t write to the processed folder. Reconnect it or choose another folder in Settings → Processed Files."
             }
         }
     }

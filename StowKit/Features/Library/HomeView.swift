@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @Bindable var library: LibraryStore
+    @Environment(\.openSettings) private var openSettings
     let importFiles: () -> Void
     @FocusState private var searchFocused: Bool
 
@@ -143,7 +144,10 @@ struct HomeView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 if folder.needsProcessedReconnect {
-                    Button("Reconnect processed folder…") { library.showProcessingSetup = true }.buttonStyle(.link)
+                    Button("Reconnect processed folder…") {
+                        library.settingsNavigation.open(.processed)
+                        openSettings()
+                    }.buttonStyle(.link)
                 } else if !folder.issues.isEmpty {
                     Button("Review files left in the folder…") { library.showProcessingSetup = true }.buttonStyle(.link)
                 }

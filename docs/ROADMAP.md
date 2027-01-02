@@ -2,7 +2,7 @@
 
 Baseline · [2.0 Beta 9 (22)](releases/v2.0.0-beta.9.md)
 
-Next · 2.0 Release Candidate
+In development · [2.0 Release Candidate 1 (23)](releases/v2.0.0-rc.1.md)
 
 Scope · A private household archive on a Mac, with iCloud Drive for intake and optional CloudKit sync. Release order reflects priorities. Dates depend on verification.
 
@@ -22,6 +22,13 @@ Drop a document into iCloud Drive from any device. One designated Mac reads, org
 | **2.1** | Spotlight, Shortcuts, Finder actions, Reminders and processing host reliability | Opt-in integrations respect privacy settings. Queued work resumes after restart, sleep and network loss. |
 | **2.2** | Native iPhone and iPad companion | Scan, search, review, share and access selected originals offline. Test private and household permissions on separate devices and accounts. |
 | **2.3** | Ask Your Library, version comparisons and financial reporting | Answers cite documents and pages. Calculations use verified amounts and disclose missing evidence. |
+
+## Release candidate checklist
+
+1. **Settings and setup** · Replace the five tabs with searchable categories, simplify scan setup and preserve folder preferences. Keep backup controls available through File.
+2. **Usability checks** · Verify keyboard navigation, VoiceOver, small windows, first launch, restored copies and upgrades from Beta 9.
+3. **Performance and migration** · Run the search benchmark and complete the cutover checks below. Measure imports and recovery separately from search.
+4. **Distribution** · Verify a signed universal installer and an in-app upgrade on the beta channel before considering stable distribution.
 
 ## Beta 9 delivery checklist
 

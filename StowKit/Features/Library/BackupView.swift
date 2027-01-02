@@ -206,13 +206,14 @@ enum BackupInterval: Int, CaseIterable {
 
 struct BackupView: View {
     @Bindable var library: LibraryStore
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
     private var backup: BackupController { library.backups }
     @State private var section = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Backup & Restore", systemImage: "externaldrive.badge.timemachine").font(.title2.bold())
+            if !embedded { Label("Backup & Restore", systemImage: "externaldrive.badge.timemachine").font(.title2.bold()) }
             if backup.preview == nil {
                 Picker("Section", selection: $section) {
                     Text("Backups").tag(0)
@@ -283,13 +284,13 @@ struct BackupView: View {
             } else {
                 Form {
                     Section("Original files") {
-                        Text("Compare every local file, including Trash, with its saved SHA-256 checksum. Cloud-only files are counted separately and remain offline.")
+                        Text("Check for missing or changed files on this Mac, including Trash. Files stored only in iCloud are counted separately and won’t download.")
                         Button("Check Library") { backup.checkHealth() }.disabled(backup.busy || !library.isReady)
                     }
                     if let health = backup.health {
                         Section("Last check") {
                             LabeledContent("Verified on this Mac", value: "\(health.verified)")
-                            LabeledContent("Cloud records, not checked", value: "\(health.remote)")
+                            LabeledContent("Only in iCloud, not checked", value: "\(health.remote)")
                             LabeledContent("Needs attention", value: "\(health.issues.count)")
                             ForEach(Array(health.issues.enumerated()), id: \.offset) { _, issue in
                                 Text(issue).foregroundStyle(.orange).textSelection(.enabled)
@@ -307,9 +308,9 @@ struct BackupView: View {
                     Text(backup.failure).foregroundStyle(.orange).textSelection(.enabled)
                 } else { Text(backup.message).foregroundStyle(.secondary) }
                 Spacer()
-                Button(backup.busy ? "Hide" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                if !embedded { Button(backup.busy ? "Hide" : "Done") { dismiss() }.keyboardShortcut(.cancelAction) }
             }.font(.callout)
-        }.padding(20).frame(width: 550, height: 540)
+        }.padding(20).frame(width: embedded ? nil : 550, height: embedded ? nil : 540)
         .onAppear {
             backup.refreshCopies()
             if backup.preview != nil || backup.recovered != nil { section = 1 }

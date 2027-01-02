@@ -1,4 +1,4 @@
-// Compile with the three app sources listed in docs/VALIDATION.md. Uses synthetic data only.
+// Compile with the app sources listed in docs/VALIDATION.md. Uses synthetic data only.
 import Foundation
 
 @main struct SearchBenchmark {

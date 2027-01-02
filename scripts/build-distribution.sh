@@ -75,7 +75,7 @@ fi
 # Sparkle: the feed and key must be present, and its framework signed by the same team.
 feed="$(plutil -extract SUFeedURL raw "$app_path/Contents/Info.plist")"
 name="$(plutil -extract CFBundleDisplayName raw "$app_path/Contents/Info.plist")"
-if [[ "$name" == *Beta* ]]; then
+if [[ "$name" == *Beta* || "$name" == *" RC "* ]]; then
     expected="https://raw.githubusercontent.com/cpkess/StowKit/main/docs/updates/beta.xml"
 else
     expected="https://github.com/cpkess/StowKit/releases/latest/download/appcast.xml"

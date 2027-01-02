@@ -4,13 +4,13 @@ struct CloudSettingsView: View {
     @Bindable var library: LibraryStore
     @State private var confirmEnable = false
     var body: some View {
-        Section("Archive sync") {
+        Section("Sync this library") {
             Label(library.cloudStatus, systemImage: library.cloudHasError ? "icloud.slash" : "icloud")
                 .foregroundStyle(library.cloudHasError ? .orange : .secondary)
             if library.isRestoredCopy {
                 Text("Return to the main library to use iCloud.").font(.caption)
             } else if CloudSetup.containerID == nil {
-                Text("This build stores your archive on this Mac. You can still choose a scan folder in iCloud Drive under Imports.")
+                Text("This build stores your archive on this Mac. You can still choose a scan folder in iCloud Drive under Scan Folder & Mail.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 if library.cloudEnabled {
@@ -28,7 +28,7 @@ struct CloudSettingsView: View {
                         .disabled(!library.isReady || library.isLoading || library.cloudBusy)
                 }
             }
-            Text("Archive sync shares originals, details and extracted text across your Macs. Deletions sync too. A scan folder in iCloud Drive works independently of archive sync.")
+            Text("iCloud keeps documents, details and searchable text up to date across your Macs. Deleting a document deletes it everywhere. You can use a scan folder in iCloud Drive without syncing the library.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .confirmationDialog("Keep your archive in iCloud?", isPresented: $confirmEnable, titleVisibility: .visible) {

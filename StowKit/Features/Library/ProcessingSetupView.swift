@@ -2,9 +2,10 @@ import SwiftUI
 import ServiceManagement
 import FoundationModels
 
-/// Also used by Settings so checking a folder later has the same controls as first setup.
+/// Quick setup shares the folder controls with Settings.
 struct ProcessingSetupView: View {
     @Bindable var library: LibraryStore
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(spacing: 0) {
@@ -20,7 +21,18 @@ struct ProcessingSetupView: View {
             }.padding(22)
             Divider()
             Form {
-                InboxFolderSettingsView(library: library)
+                InboxFolderSettingsView(library: library, setup: true)
+                if library.inboxFolderURL != nil {
+                    Section("After import") {
+                        Button("Processed Files Settings…") {
+                            library.settingsNavigation.open(.processed)
+                            dismiss()
+                            openSettings()
+                        }
+                        Text("Change the destination, folder layout and file names, or reorganize older documents.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 ProcessingOptions()
             }.formStyle(.grouped)
             Divider()
@@ -37,9 +49,8 @@ struct ProcessingSetupView: View {
 struct ProcessingOptions: View {
     @State private var service = SMAppService.mainApp.status
     @State private var loginError: String?
-    @State private var intelligence = IntelligenceStatus.current
     var body: some View {
-        Section("On this Mac") {
+        Section("Startup") {
             Toggle("Open StowKit at login", isOn: Binding(
                 get: { service == .enabled || service == .requiresApproval },
                 set: setLogin))
@@ -47,18 +58,11 @@ struct ProcessingOptions: View {
                 Button("Approve in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
             }
             if let loginError { Text(loginError).font(.caption).foregroundStyle(.orange) }
-            Text("Closing the window keeps imports running. Scans wait while this Mac sleeps or StowKit is closed.")
+            Text("Imports continue when you close the window. They pause when this Mac sleeps or you quit StowKit.")
                 .font(.caption).foregroundStyle(.secondary)
-            LabeledContent {
-                Text(intelligence.label).foregroundStyle(.secondary)
-            } label: {
-                Label("Apple Intelligence", systemImage: "sparkles")
-            }
-            Text(intelligence.detail).font(.caption).foregroundStyle(.secondary)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             service = SMAppService.mainApp.status
-            intelligence = .current
         }
     }
 
@@ -71,6 +75,23 @@ struct ProcessingOptions: View {
             loginError = "Couldn’t change Login Items. \(error.localizedDescription)"
         }
         service = SMAppService.mainApp.status
+    }
+}
+
+struct IntelligenceAvailability: View {
+    @State private var intelligence = IntelligenceStatus.current
+    var body: some View {
+        Group {
+            LabeledContent {
+                Text(intelligence.label).foregroundStyle(.secondary)
+            } label: {
+                Label("Apple Intelligence", systemImage: "sparkles")
+            }
+            Text(intelligence.detail).font(.caption).foregroundStyle(.secondary)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            intelligence = .current
+        }
     }
 }
 

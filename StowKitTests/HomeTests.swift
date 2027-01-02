@@ -126,3 +126,52 @@ import CryptoKit
         XCTAssertEqual(trash.hits.map(\.document.title), ["Binned bill"])
     }
 }
+
+final class SettingsNavigationTests: XCTestCase {
+    func testFindsCommonTasksAndOlderTerms() {
+        for (query, page): (String, SettingsPage) in [
+            ("login", .general), ("updates", .general), ("mail", .imports), ("scan folder", .imports),
+            ("  oCr  ", .reading), ("Apple Intelligence", .reading), ("LM Studio", .reading),
+            ("rules", .rules), ("processed folder", .processed), ("rename", .processed),
+            ("icloud", .cloud), ("sharing", .cloud), ("backup", .backups), ("health", .backups),
+            ("export", .storage), ("index", .storage), ("recover metadata", .storage)
+        ] {
+            XCTAssertTrue(SettingsPage.results(for: query).contains(page), query)
+        }
+        XCTAssertEqual(SettingsPage.results(for: "  "), SettingsPage.allCases)
+        XCTAssertTrue(SettingsPage.results(for: "nonexistent setting").isEmpty)
+    }
+
+    func testDirectLinksClearFilters() {
+        var navigation = SettingsNavigation()
+        for page in SettingsPage.allCases {
+            navigation.query = "updates"
+            navigation.open(page)
+            XCTAssertEqual(navigation.page, page)
+            XCTAssertEqual(navigation.query, "")
+            XCTAssertEqual(SettingsPage.results(for: page.rawValue), [page])
+        }
+    }
+
+    func testExistingStorageChoicesDecodeWithFriendlyLabels() throws {
+        for (old, label) in [("Automatic", "In files when possible"), ("Always use sidecars", "In separate .xmp files"), ("Database only", "Only in StowKit")] {
+            let value = try JSONDecoder().decode(FilingOptions.Storage.self, from: JSONEncoder().encode(old))
+            XCTAssertEqual(value.settingsLabel, label)
+            XCTAssertEqual(value.rawValue, old)
+        }
+    }
+}
+
+extension SettingsNavigationTests {
+    func testFilingExamplesUseTheSelectedLayout() {
+        var options = FilingOptions()
+        XCTAssertEqual(options.examplePath, "Vehicles / Scan.pdf")
+        options.grouping = .none
+        options.filenameStyle = .title
+        XCTAssertEqual(options.examplePath, "Oil change.pdf")
+        options.grouping = .senderYear
+        options.filenameStyle = .full
+        XCTAssertTrue(options.examplePath.hasPrefix("Main Street Garage / "))
+        XCTAssertTrue(options.examplePath.hasSuffix(" - Main Street Garage - Oil change.pdf"))
+    }
+}

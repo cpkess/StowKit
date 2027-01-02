@@ -50,3 +50,17 @@ enum SyncRecoveryError: LocalizedError {
         }
     }
 }
+
+extension LocalFields {
+    // Keep the user's spelling in the payload. Empty text means explicit removal.
+    static func decode(_ key: String, _ field: SyncField) throws -> (String, String)? {
+        let name = String(key.dropFirst(cloudPrefix.count))
+        guard field.manual, name == normalized(name), !name.isEmpty, name.utf8.count <= 384,
+              case .text(let raw) = field.value else { throw SyncRecoveryError.invalidPayload }
+        if raw.isEmpty { return nil }
+        guard let separator = raw.firstIndex(of: "\n") else { throw SyncRecoveryError.invalidPayload }
+        let label = String(raw[..<separator]), value = String(raw[raw.index(after: separator)...])
+        guard valid(label, value), normalized(label) == name else { throw SyncRecoveryError.invalidPayload }
+        return (label, value)
+    }
+}
