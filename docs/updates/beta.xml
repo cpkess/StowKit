@@ -4,16 +4,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
   <channel>
     <title>StowKit</title>
     <item>
-      <title>StowKit 2.0.0-beta.6</title>
-      <pubDate>Sat, 02 Jan 2027 01:16:00 +0000</pubDate>
-      <sparkle:version>19</sparkle:version>
-      <sparkle:shortVersionString>2.0.0-beta.6</sparkle:shortVersionString>
+      <title>StowKit 2.0.0-beta.7</title>
+      <pubDate>Sat, 02 Jan 2027 01:59:24 +0000</pubDate>
+      <sparkle:version>20</sparkle:version>
+      <sparkle:shortVersionString>2.0.0-beta.7</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <sparkle:releaseNotesLink>https://github.com/cpkess/StowKit/releases/tag/v2.0.0-beta.6</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/cpkess/StowKit/releases/download/v2.0.0-beta.6/StowKit-2.0.0-beta.6.dmg" type="application/octet-stream" sparkle:edSignature="LFFiuoZqXWcu/vsmEjuRdlp/nV2IglIHdtKCoqxdPiTWU25RQnEiVpVwx6WronPeitM+OB5vzl+jWp6tlEzlAQ==" length="8170378"></enclosure>
+      <sparkle:releaseNotesLink>https://github.com/cpkess/StowKit/releases/tag/v2.0.0-beta.7</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/cpkess/StowKit/releases/download/v2.0.0-beta.7/StowKit-2.0.0-beta.7.dmg" type="application/octet-stream" sparkle:edSignature="1fGik3MhbhHn0UvpD3tzYGLdkTIeluMKa93cKxD9DE1tPegt84Fmkgl0Miy0ONtPKMyf9lnGTPnan1Sp1624Cw==" length="8395057"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Z+jgpmRpJSXrUfI6t52QR+k0OCQDHa7kxOPD5hpl1OeS89+iaLZFOn1sLAkqrsYqFQFCLmQkZy9hu10MH0PXDA==
+edSignature: nEToDLVnmQecmKgD4JVroDG1ppVfepxj81nVXX3a5CxTjQq9IB7rh473SM+SYnDL1f4IsLgVpDDwg1R6N7/wBA==
 length: 1158
 -->
