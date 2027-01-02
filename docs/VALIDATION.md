@@ -1,6 +1,6 @@
 # Validation
 
-## StowKit 2.0 Beta 9 development (22)
+## StowKit 2.0 Beta 9 distribution (22)
 
 The full Apple silicon run passed 271 hosted tests in 137.6 seconds. A separate 14-test export and recovery run included one additional scheduler test. Two scheduler instances using the same isolated preferences and folder produced exactly one overdue backup. The backup and restore screens were rendered with fictional data.
 
@@ -8,7 +8,11 @@ Recovery tests covered checksum mismatch, altered manifests, symlinks, missing o
 
 The earlier OCR fixture triggered the fallback reader on a synthetic bill. A multi-line Core Text fixture passed three repeated checks and the full run, including an invoice-number assertion. Production OCR thresholds are unchanged.
 
-Validation used isolated app identities and temporary local folders. A second Mac, encrypted external drive, forced termination, production iCloud restore scenario, Intel execution, installer and upgrade checks remain outstanding.
+A signed verification build took a read-only database snapshot of a live Beta 8 library on Apple silicon. Recovery to a temporary local library produced a new identity without a cloud binding. All original hashes, document details, collection memberships, custom fields, edit protections, saved text, model flags, processing states, rules, views and profile kinds matched. The history check accounted for the new restore event and the 30-event limit. The rebuilt index returned the active document count excluding Trash. Truncating a temporary original after preview caused restore to fail. The drill removed the temporary backup and recovery data.
+
+Apple accepted the universal Gamergrams app (`2025904f-ca90-4947-9f98-ff60af4922b4`) and disk image (`07bec7a2-4ee7-497f-a43a-ad8bc4f418be`). Both stapled tickets validated. Gatekeeper accepted the mounted app. Its executable and Share extension matched the export. Sparkle verified both signatures. DMG SHA-256 `d93f5b5c2c1c7f5db918998b8633e47dcb196cd708b6350cc2ff1a4b5765b1c1`.
+
+Remaining coverage includes a clean second Mac, an encrypted removable drive, forced termination, large cloud-only libraries and Intel execution.
 
 ## StowKit 2.0 Beta 8 distribution (21)
 

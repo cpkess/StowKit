@@ -1,10 +1,10 @@
 # StowKit
 
-[Release plan](docs/ROADMAP.md) · [Beta 8 release notes](docs/releases/v2.0.0-beta.8.md) · [Beta 9 development preview](docs/releases/v2.0.0-beta.9.md)
+[Release plan](docs/ROADMAP.md) · [Beta 9 release notes](docs/releases/v2.0.0-beta.9.md)
 
 StowKit is a native macOS archive for household documents. Save a scan to iCloud Drive from your phone, let one Mac read and file it, then find it by searching for words on the page. You can also use a local folder or import files directly. No separate server is required.
 
-**This guide describes [StowKit 2.0 Beta 8](docs/releases/v2.0.0-beta.8.md).** The [published v1.6.1 DMG](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) has a different setup flow and moves successfully imported scan-folder files to Trash. Beta 8 adds advanced filters, household profiles, custom fields and optional on-device search suggestions. Back up your archive before trying the beta.
+**This guide describes [StowKit 2.0 Beta 9](docs/releases/v2.0.0-beta.9.md).** The [published v1.6.1 DMG](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) has a different setup flow and moves successfully imported scan-folder files to Trash. Beta 8 adds advanced filters, household profiles, custom fields and optional on-device search suggestions. Back up your archive before trying the beta.
 
 ## Processed filenames and folders
 
@@ -127,7 +127,11 @@ The server receives extracted text and collection names for suggestions. Page im
     Search/Search.sqlite    Rebuildable full-text index
 ```
 
-**Trash** is recoverable. Permanent deletion propagates to Macs using the synced archive and can prevent an identical file from being reimported. Separate copies in the scan folder remain there. Keep an independent backup. **File → Export Archive…** (⇧⌘E) writes documents outside Trash, extracted text and JSON/CSV manifests to a folder, checking each copy against its original. Review any failures. For a full local backup, download originals first, close StowKit and include the entire archive directory.
+**Trash** is recoverable. Permanent deletion propagates to Macs using the synced archive and can prevent an identical file from being reimported. Separate copies in the scan folder remain there. Keep an independent backup. **File → Export Archive…** (⇧⌘E) writes documents outside Trash, extracted text and JSON/CSV manifests to a folder, checking each copy against its original. Review any failures.
+
+Use **File → Backup & Restore…** for a full backup including Trash. Choose a private folder on an encrypted drive. Each backup is an unencrypted copy. Daily and weekly schedules run while StowKit is open. Older backups remain until you remove them.
+
+Choose **Restore Separate Copy** to verify the backup and open a local library with sync and intake disabled. Use **Return to Main Library** when finished. See the [recovery guide](docs/releases/v2.0.0-beta.9.md#practice-a-restore) for what carries over.
 
 By default, document reading runs on this Mac. Review **Settings → Reading** before enabling an optional model server. Folder sharing, archive sync and exporting each have separate destinations. Check who can access them before adding sensitive records.
 
@@ -146,7 +150,7 @@ See the [product review](docs/PRODUCT_REVIEW.md), [validation and benchmark resu
 
 ## Releases
 
-[Download 2.0 Beta 8](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-beta.8) or use **Check for Updates…** in Beta 7. Back up before upgrading. The stable update feed stays on the latest stable release.
+[Download 2.0 Beta 9](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-beta.9) or use **Check for Updates…** in Beta 8. Back up before upgrading. The stable update feed stays on the latest stable release.
 
 [v1.6.1](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) is a Gamergrams Developer ID signed, Apple-notarized DMG for macOS 14 or later on Apple Silicon and Intel. It uses Production CloudKit, includes the sharing extension and updates from GitHub releases. It was tested on one Mac. Several 1.5 features still need real-archive checks. Macs on 1.4 or earlier can stall on 1.5 document fields until updated. Read the [1.6.1 release notes](docs/releases/v1.6.1.md) for limitations.
 

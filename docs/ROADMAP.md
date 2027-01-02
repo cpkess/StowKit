@@ -1,8 +1,8 @@
 # StowKit release plan
 
-Baseline · [2.0 Beta 8 (21)](releases/v2.0.0-beta.8.md)
+Baseline · [2.0 Beta 9 (22)](releases/v2.0.0-beta.9.md)
 
-In development · [2.0 Beta 9 (22)](releases/v2.0.0-beta.9.md)
+Next · 2.0 Release Candidate
 
 Scope · A private household archive on a Mac, with iCloud Drive for intake and optional CloudKit sync. Release order reflects priorities. Dates depend on verification.
 
@@ -25,11 +25,11 @@ Drop a document into iCloud Drive from any device. One designated Mac reads, org
 
 ## Beta 9 delivery checklist
 
-1. **Implemented in development** · Snapshot the archive, verify each original and save independent full backups on demand or on a daily or weekly schedule while open.
-2. **Implemented in development** · Preview and restore into a separate local library. Keep sync and intake off there. Reject incomplete or corrupted input and test cancellation.
-3. **Implemented in development** · Check local files, distinguish cloud records, retain a bounded processing history and undo the latest automatic filing when unchanged.
+1. **Implemented** · Snapshot the archive, verify each original and save independent full backups on demand or on a daily or weekly schedule while open.
+2. **Implemented** · Preview and restore into a separate local library. Keep sync and intake off there. Reject incomplete or corrupted input and test cancellation.
+3. **Implemented** · Check local files, distinguish cloud records, retain a bounded processing history and undo the latest automatic filing when unchanged.
 4. **Storage decision** · Keep independent originals. See the [storage study](STORAGE_ARCHITECTURE.md#beta-9-storage-review).
-5. **Before distribution** · Test a separate Mac, scheduled backups to a removable encrypted drive, interrupted transfers and large cloud libraries. Measure disk use and verify recovery before any cleanup. Exercise signed upgrade and updater behavior.
+5. **Remaining validation before stable release** · Test a separate Mac, scheduled backups to a removable encrypted drive, interrupted transfers and large cloud libraries. Measure disk use and verify recovery before any cleanup.
 
 ## Beta 8 delivery checklist
 
