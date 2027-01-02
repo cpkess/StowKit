@@ -1,13 +1,13 @@
 #!/bin/bash
 # Writes the Sparkle appcast for one release, signed with StowKit's EdDSA key (Keychain account
-# "stowkit"). Upload the result to the GitHub release as `appcast.xml`: the app's feed is
-# https://github.com/cpkess/StowKit/releases/latest/download/appcast.xml, so every release needs one.
+# "stowkit"). Attach appcast.xml to the release. After verifying a published beta,
+# copy its feed to docs/updates/beta.xml on main. Never put a beta in the stable feed.
 # Usage: scripts/make-appcast.sh <notarized, stapled DMG> <version> <build> [output]
 set -euo pipefail
 dmg="$1"; version="$2"; build="$3"; output="${4:-$(dirname "$dmg")/appcast.xml}"
 sign_update="${SPARKLE_BIN:-}"
 if [[ -z "$sign_update" ]]; then
-    sign_update="$(find build /tmp/StowKitDerived -path '*artifacts/sparkle/Sparkle/bin/sign_update' -type f 2>/dev/null | head -1)"
+    sign_update="$(find build -path '*artifacts/sparkle/Sparkle/bin/sign_update' -type f -print -quit)"
 else
     sign_update="$sign_update/sign_update"
 fi
@@ -33,5 +33,8 @@ cat > "$output" <<XML
   </channel>
 </rss>
 XML
+xmllint --noout "$output"
+"$sign_update" --account stowkit "$output"
+"$sign_update" --account stowkit --verify "$output"
 xmllint --noout "$output"
 echo "Wrote $output"

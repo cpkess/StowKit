@@ -1,5 +1,11 @@
 # Validation
 
+## StowKit 2.0 Beta 6 distribution (19)
+
+January 1, 2027 · Verified the filing preview, rule suggestions and similarity scan against an isolated local snapshot. Verified collision handling with temporary synthetic bytes. No private document data is included here. The five Home tests passed after the updater change, including the channel check. The earlier 250-test run predates that change.
+
+Apple accepted the app (`8df9e610-36d9-4a78-8d8e-d8b3d052a359`) and DMG (`378c088d-cf89-4640-a4d5-d6155e115fde`). Both stapled tickets and Gatekeeper checks passed. The mounted app and Share binaries matched the universal signed export. DMG SHA-256 is `56ea35e3caefbeb44427438e9755f96c6fb299f069bc8aeaf818fd375193e445`.
+
 ## StowKit 2.0 Beta 6 development (19)
 
 January 1, 2027 · All 250 hosted tests passed in 161.6 seconds on Apple silicon with an isolated bundle and generated data. New tests cover nested names and XMP moves, late collisions, private PDF names, legacy preferences, exact sender and type rules, explicit approval, history opt-in, dismissal, conflicting choices, Trash and numeric differences between similar records. Inspected separate SwiftUI renders of both review screens with three fictional policies. Large-library performance, real-world duplicate detection accuracy and production distribution remain unverified for this checkpoint.

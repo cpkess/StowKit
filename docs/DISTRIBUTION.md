@@ -33,13 +33,17 @@ scripts/notarize.sh build/releases/StowKit-VERSION.dmg YOUR_NOTARY_PROFILE
 (cd build/releases && shasum -a 256 StowKit-VERSION.dmg > StowKit-VERSION.dmg.sha256)
 ```
 
-Then write the Sparkle appcast and attach it to the release as `appcast.xml` with the DMG and checksum. The app's feed is `https://github.com/cpkess/StowKit/releases/latest/download/appcast.xml`, so every release must carry one:
+Then write the Sparkle appcast and attach it to the release as `appcast.xml` with the DMG and checksum. Use the exact release version without the v prefix and the numeric CFBundleVersion.
 
 ```sh
 scripts/make-appcast.sh build/releases/StowKit-VERSION.dmg VERSION BUILD
 ```
 
-It refuses an unstapled DMG and signs with the EdDSA key in the Keychain (account `stowkit`).
+The script refuses an unstapled DMG and signs the disk image reference and XML using the StowKit key in Keychain.
+
+- **Beta** builds use `https://raw.githubusercontent.com/cpkess/StowKit/main/docs/updates/beta.xml`. Publish the versioned GitHub prerelease with the signed appcast, DMG and checksum. Keep it out of Latest. Download the public assets and verify their signatures, lengths and checksum. Then copy the signed appcast unchanged to `docs/updates/beta.xml` on main. Check discovery from a lower build with Sparkle. The beta feed must advance with each beta.
+- **Stable** builds use `https://github.com/cpkess/StowKit/releases/latest/download/appcast.xml`. Restore that URL in the distribution Info.plist and remove Beta from the display name for stable builds. Publish the final 2.0 release on both feeds so beta testers can move to stable. Always increase the build number.
+- The export script checks the feed against the display name. Earlier betas require a manual upgrade to join the new channel.
 
 The final checksum must be generated **after** signing and stapling the DMG. Preserve the notarization result JSON with local build evidence. Mount the final image read-only, verify the contained app signature and staple, and assess it with Gatekeeper before uploading the DMG and checksum to GitHub. Do not replace a published artifact with an unnotarized build or ask users to bypass Gatekeeper.
 

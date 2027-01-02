@@ -4,6 +4,11 @@ import CryptoKit
 
 /// The home page's counts and the archive-wide search scope.
 @MainActor final class HomeTests: XCTestCase {
+    func testUpdateChannelsAreSeparate() {
+        XCTAssertEqual(Updater.channel(for: "https://raw.githubusercontent.com/cpkess/StowKit/main/docs/updates/beta.xml"), "Beta")
+        XCTAssertEqual(Updater.channel(for: "https://github.com/cpkess/StowKit/releases/latest/download/appcast.xml"), "Stable")
+        XCTAssertEqual(Updater.channel(for: nil), "Custom")
+    }
     private var root: URL!
     private var repository: ArchiveRepository!
     private var service: TextSearchService!

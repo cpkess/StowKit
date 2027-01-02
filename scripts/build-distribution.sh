@@ -73,7 +73,14 @@ if [[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.get-task-allow' "
     echo "Refusing an app with debugging entitlement enabled" >&2; exit 1
 fi
 # Sparkle: the feed and key must be present, and its framework signed by the same team.
-/usr/bin/plutil -extract SUFeedURL raw "$app_path/Contents/Info.plist" | /usr/bin/grep -q 'releases/latest/download/appcast.xml'
+feed="$(plutil -extract SUFeedURL raw "$app_path/Contents/Info.plist")"
+name="$(plutil -extract CFBundleDisplayName raw "$app_path/Contents/Info.plist")"
+if [[ "$name" == *Beta* ]]; then
+    expected="https://raw.githubusercontent.com/cpkess/StowKit/main/docs/updates/beta.xml"
+else
+    expected="https://github.com/cpkess/StowKit/releases/latest/download/appcast.xml"
+fi
+[[ "$feed" == "$expected" ]] || { echo "Wrong update channel for $name" >&2; exit 1; }
 /usr/bin/plutil -extract SUPublicEDKey raw "$app_path/Contents/Info.plist" >/dev/null
 codesign -d --verbose=4 "$app_path/Contents/Frameworks/Sparkle.framework" 2>&1 | /usr/bin/grep "TeamIdentifier=$team_id" >/dev/null
 # The Share extension must be embedded, Developer ID signed by the team, and sandboxed with the App Group.

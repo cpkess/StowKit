@@ -5,6 +5,7 @@ struct UpdateSettingsView: View {
     var body: some View {
         Section("Updates") {
             if updater.isAvailable {
+                LabeledContent("Update channel", value: "\(updater.channel) · Build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")")
                 Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
                 Toggle("Download and install updates automatically", isOn: $updater.automaticallyInstalls)
                     .disabled(!updater.automaticallyChecks)
