@@ -10,6 +10,8 @@ The remote session also interrupted speech in Apple’s System Settings with win
 
 Apple accepted the universal Gamergrams app (`7f5a0b30-d6ae-436a-9ab3-8ee035982d12`) and DMG (`db0b9df5-3944-489b-a34d-1c4ff69f6669`). Both stapled tickets validated. Gatekeeper accepted the mounted app. The app and Share extension executables matched the export. Sparkle verified both signatures. DMG SHA-256 `ae4b30c4a9abb29feb767d1da05e1aea0857bffcf87e1dd13b2705e2400b797e`.
 
+The [public RC 2 downloads](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-rc.2) matched the local artifacts. The live signed beta feed served build 24. RC 1 (23) found RC 2 through Check for Updates, downloaded it and relaunched into RC 2 (24). Recent and Trash counts matched and iCloud reported up to date. Automatic checks were enabled. A second check reported the newest version. Gatekeeper accepted the installed app and the main and Share executables matched the signed export. Stable remained v1.6.1.
+
 ## StowKit 2.0 RC 1 distribution (23)
 
 The Apple silicon suite passed 276 tests in 175 seconds under a separate application identity. New tests cover category search, direct links, decoding the original file detail choices and previewing folder layouts. The test logs include intermittent Core Data file-open diagnostics also present in Beta 9 test runs. Their cause remains unconfirmed.
