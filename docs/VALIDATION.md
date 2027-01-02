@@ -1,5 +1,11 @@
 # Validation
 
+## StowKit 2.0 Beta 7 distribution (20)
+
+January 1, 2027 · All 255 hosted tests passed in 126.5 seconds on Apple silicon. An isolated signed StowKit build checked a dedicated iCloud mailbox in Apple Mail. A fictional PDF arrived inline. After correcting the parser and adding a regression test, the watcher imported one attachment with matching SHA-256, then queued zero attachments on retry. Only a temporary archive was used. Other mail providers, cross-device delivery and Intel execution were not tested.
+
+Verified Mail automation entitlements, the purpose string and the Beta 6 update key. Apple accepted the universal app (`7ebd874b-dab1-44d2-bed0-634e2c435eb0`) and DMG (`54ff9317-cce4-4225-83a6-af7164c13061`). Gatekeeper and ticket checks passed. Both mounted binaries matched the signed export. SHA-256 for the final DMG is `dda18f00405d1efb011aa1c3857cd27ffc9fa24b754ba9017400b97e7872fe80`.
+
 ## StowKit 2.0 Beta 7 development (20)
 
 January 1, 2027 · 34 targeted tests passed in 78.9 seconds in a separate test app. Generated PDFs covered split boundaries, excluded pages, rotation, merging, preserved text, reimport, unchanged source hashes, blank-page hints and locked-file rejection. A separate hosted render showed the editor with two pages. Synthetic email covered attachment staging, repeated delivery, inline image exclusion, malformed input and archive import. Compiled the Apple Mail scripts without running them against a mailbox. Automation permissions, real message delivery, signed distribution and automatic updating from Beta 6 remain untested.

@@ -1,10 +1,10 @@
 # StowKit
 
-[Release plan](docs/ROADMAP.md) · [Beta 7 development preview](docs/releases/v2.0.0-beta.7.md)
+[Release plan](docs/ROADMAP.md) · [Beta 7 release notes](docs/releases/v2.0.0-beta.7.md)
 
 StowKit is a native macOS archive for household documents. Save a scan to iCloud Drive from your phone, let one Mac read and file it, then find it by searching for words on the page. You can also use a local folder or import files directly. No separate server is required.
 
-**This guide describes [StowKit 2.0 Beta 6](docs/releases/v2.0.0-beta.6.md).** The [published v1.6.1 DMG](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) has a different setup flow and moves successfully imported scan-folder files to Trash. Beta 5 adds extra recognition passes for weak scans and lets you choose a model server for difficult documents. Back up your archive before trying the beta.
+**This guide describes [StowKit 2.0 Beta 7](docs/releases/v2.0.0-beta.7.md).** The [published v1.6.1 DMG](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) has a different setup flow and moves successfully imported scan-folder files to Trash. Beta 7 adds PDF page organization and optional Apple Mail intake. Back up your archive before trying the beta.
 
 ## Processed filenames and folders
 
@@ -66,6 +66,12 @@ Use **Settings → Imports → Portable metadata → Check Folder for Metadata�
 **Keep processed files in sync with edits** is on by default. On the processing Mac, changing a collection from Home to Vehicles moves the verified file and matching companion into Vehicles when collection grouping is selected. This also works after bulk edits. The filename stays the same unless a collision needs a suffix. Protected documents keep their privacy rules. Pausing imports pauses automatic updates. Moving a record to Trash does not delete its processed files.
 
 Automatic updates look in the current destination only and never recreate absent files. Use the library-wide preview to bring over a previous folder or recreate missing copies. Existing duplicate files are kept, and empty folders can remain.
+
+## Apple Mail and PDF scans
+
+Create one top-level mailbox named **StowKit** in a synced Mail account. On the processing Mac, connect a scan folder and enable **Settings → Imports → Apple Mail**. Keep Mail open. Existing and new messages in that mailbox are eligible. Move a message there to import supported PDFs and attached images. The scan folder, archive and optional model settings apply to these attachments. Check who can access them first.
+
+Select ordinary PDFs and choose **File → Organize PDF Pages…** to reorder, rotate, exclude pages or split and combine scans. Only the new copies enter the import queue. See [Beta 7 instructions and limitations](docs/releases/v2.0.0-beta.7.md).
 
 ## Other ways to add documents
 
@@ -140,7 +146,7 @@ See the [product review](docs/PRODUCT_REVIEW.md), [validation and benchmark resu
 
 ## Releases
 
-[Download 2.0 Beta 6](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-beta.6) manually to join the beta update channel. Back up before upgrading. The stable update feed stays on the latest stable release.
+[Download 2.0 Beta 7](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-beta.7) or use **Check for Updates…** in Beta 6. Back up before upgrading. The stable update feed stays on the latest stable release.
 
 [v1.6.1](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) is a Gamergrams Developer ID signed, Apple-notarized DMG for macOS 14 or later on Apple Silicon and Intel. It uses Production CloudKit, includes the sharing extension and updates from GitHub releases. It was tested on one Mac. Several 1.5 features still need real-archive checks. Macs on 1.4 or earlier can stall on 1.5 document fields until updated. Read the [1.6.1 release notes](docs/releases/v1.6.1.md) for limitations.
 

@@ -92,6 +92,9 @@ import CoreText
         let item = try XCTUnwrap(attachments.first)
         XCTAssertFalse(item.name.contains("/"))
         XCTAssertEqual(item.data, bytes)
+        // Mail commonly marks a one-page PDF as inline, just like a signature image.
+        let inline = message.replacingOccurrences(of: "attachment; filename=", with: "inline; filename=")
+        XCTAssertEqual(try MailIntake.attachments(inline).map(\.data), [bytes])
         try MailIntake.stage(item, in: inbox)
         try MailIntake.stage(item, in: inbox)
         XCTAssertEqual(try InboxFiles.candidates(in: inbox).count, 1)

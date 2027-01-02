@@ -87,7 +87,7 @@ struct MailIntake {
             let disposition = header("content-disposition").lowercased()
             let mime = type.components(separatedBy: ";")[0].lowercased().trimmingCharacters(in: .whitespaces)
             let formats = ["application/pdf":"pdf", "image/png":"png", "image/jpeg":"jpg", "image/heic":"heic"]
-            guard let ext = formats[mime], disposition.hasPrefix("attachment") || (mime == "application/pdf" && !disposition.hasPrefix("inline")) else { return }
+            guard let ext = formats[mime], disposition.hasPrefix("attachment") || mime == "application/pdf" else { return }
             guard found.count < 50, header("content-transfer-encoding").lowercased() == "base64",
                   let data = Data(base64Encoded: body.filter { !$0.isWhitespace }), !data.isEmpty else {
                 throw Issue("Unsupported or incomplete attachment. Save the file manually from Mail.")
