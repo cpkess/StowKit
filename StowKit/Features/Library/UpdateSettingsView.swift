@@ -1,4 +1,5 @@
 import SwiftUI
+import Accessibility
 
 struct UpdateSettingsView: View {
     @Bindable var updater: Updater
@@ -74,6 +75,18 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 struct SettingsNavigation {
     var page: SettingsPage = .general
     var query = ""
+    var matches: [SettingsPage] { SettingsPage.results(for: query) }
+
+    var current: SettingsPage? {
+        let results = matches
+        return results.contains(page) ? page : results.first
+    }
+
+    var spokenSelection: String {
+        guard let current else { return "No matching settings" }
+        return current.rawValue.replacingOccurrences(of: "&", with: "and")
+    }
+
     mutating func open(_ target: SettingsPage) {
         query = ""
         page = target
@@ -83,21 +96,47 @@ struct SettingsNavigation {
 struct LibrarySettingsView: View {
     @Bindable var library: LibraryStore
     let updater: Updater
-    @FocusState private var searching: Bool
+    private enum Focus { case search, categories }
+    @FocusState private var focus: Focus?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+    @State private var announcement: Task<Void, Never>?
+
+    private func finishSearch(_ target: SettingsPage) {
+        library.settingsNavigation.open(target)
+        focus = .categories
+    }
+
+    private func repeatCategory() {
+        // VoiceOver first speaks the menu shortcut and restores the focused control.
+        // Let those notifications settle. Never speak a previous choice over a new one.
+        announcement?.cancel()
+        let selection = library.settingsNavigation.current
+        announcement = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(650)) } catch { return }
+            guard !Task.isCancelled, NSWorkspace.shared.isVoiceOverEnabled,
+                  library.settingsNavigation.current == selection else { return }
+            var message = AttributedString(library.settingsNavigation.spokenSelection)
+            message.accessibilitySpeechAnnouncementPriority = .high
+            AccessibilityNotification.Announcement(message).post()
+        }
+    }
 
     var body: some View {
-        let matches = SettingsPage.results(for: library.settingsNavigation.query)
-        let current = matches.contains(library.settingsNavigation.page) ? library.settingsNavigation.page : matches.first
+        let matches = library.settingsNavigation.matches
+        let current = library.settingsNavigation.current
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
                     TextField("Search settings", text: $library.settingsNavigation.query)
-                        .textFieldStyle(.plain).focused($searching)
-                        .onSubmit { if let current { library.settingsNavigation.open(current); searching = false } }
-                        .onExitCommand { library.settingsNavigation.query = ""; searching = false }
+                        .textFieldStyle(.plain).focused($focus, equals: .search)
+                        .accessibilityLabel("Search settings")
+                        .accessibilityHint("Press Return to select a match or Escape to return to the previous category.")
+                        .onSubmit { if let current { finishSearch(current) } else if voiceOver { repeatCategory() } }
+                        .onExitCommand { finishSearch(library.settingsNavigation.page) }
                     if !library.settingsNavigation.query.isEmpty {
-                        Button { library.settingsNavigation.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        Button { library.settingsNavigation.query = ""; focus = .search } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).accessibilityLabel("Clear search")
                     }
                 }.padding(7).background(.quaternary, in: RoundedRectangle(cornerRadius: 8)).padding(12)
@@ -105,9 +144,16 @@ struct LibrarySettingsView: View {
                     if let page = $0 { library.settingsNavigation.page = page }
                 })) {
                     ForEach(matches) { page in
-                        Label(page.rawValue, systemImage: page.icon).padding(.vertical, 4).tag(page)
+                        Label(page.rawValue, systemImage: page.icon)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(page.rawValue)
+                            .padding(.vertical, 4).tag(page)
                     }
-                }.listStyle(.sidebar).accessibilityLabel("Settings categories")
+                }
+                .listStyle(.sidebar)
+                .focused($focus, equals: .categories)
+                .accessibilityLabel("Settings categories")
+                .accessibilityHint("Use the arrow keys to change categories. Press Shift Command L to repeat the category.")
             }.frame(width: 212)
             Divider()
             VStack(alignment: .leading, spacing: 0) {
@@ -124,7 +170,7 @@ struct LibrarySettingsView: View {
                             .allowsHitTesting(current == .reading)
                     }
                     if let current {
-                        detail(current).id(current)
+                        detail(current)
                     } else {
                         ContentUnavailableView("No matching settings", systemImage: "magnifyingglass",
                             description: Text("Try “folder”, “updates” or “backup”."))
@@ -132,7 +178,12 @@ struct LibrarySettingsView: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.frame(minWidth: 820, idealWidth: 860, minHeight: 540, idealHeight: 610)
-        .focusedSceneValue(\.focusSettingsSearch, { searching = true })
+        .onDisappear { announcement?.cancel() }
+        .onChange(of: current) { _, _ in announcement?.cancel() }
+        .onChange(of: focus) { _, _ in announcement?.cancel() }
+        .onChange(of: library.settingsNavigation.query) { _, _ in announcement?.cancel() }
+        .focusedSceneValue(\.focusSettingsSearch, { focus = .search })
+        .focusedSceneValue(\.repeatSettingsCategory, voiceOver ? repeatCategory : nil)
     }
 
     @ViewBuilder private func detail(_ page: SettingsPage) -> some View {
@@ -180,11 +231,19 @@ struct LibrarySettingsView: View {
     }
 }
 
+private struct RepeatSettingsKey: FocusedValueKey {
+    typealias Value = () -> Void
+}
+
 private struct SettingsSearchKey: FocusedValueKey {
     typealias Value = () -> Void
 }
 
 extension FocusedValues {
+    var repeatSettingsCategory: (() -> Void)? {
+        get { self[RepeatSettingsKey.self] }
+        set { self[RepeatSettingsKey.self] = newValue }
+    }
     var focusSettingsSearch: (() -> Void)? {
         get { self[SettingsSearchKey.self] }
         set { self[SettingsSearchKey.self] = newValue }

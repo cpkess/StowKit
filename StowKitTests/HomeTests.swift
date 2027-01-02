@@ -175,3 +175,32 @@ extension SettingsNavigationTests {
         XCTAssertTrue(options.examplePath.hasSuffix(" - Main Street Garage - Oil change.pdf"))
     }
 }
+
+extension SettingsNavigationTests {
+    func testSpokenCategoryFollowsPreviewAndCommittedSelection() throws {
+        var navigation = SettingsNavigation(page: .rules, query: "backup")
+        XCTAssertEqual(navigation.current, .backups)
+        XCTAssertEqual(navigation.spokenSelection, "Backup and Restore")
+        XCTAssertEqual(navigation.page, .rules)
+        navigation.open(navigation.page)
+        XCTAssertEqual(navigation.current, .rules)
+        XCTAssertEqual(navigation.spokenSelection, "Filing Rules")
+        navigation.query = "OCR"
+        let result = try XCTUnwrap(navigation.current)
+        navigation.open(result)
+        XCTAssertEqual(navigation.current, .reading)
+        XCTAssertEqual(navigation.query, "")
+        XCTAssertEqual(navigation.spokenSelection, "Reading and AI")
+    }
+
+    func testNoMatchDoesNotReadPreviousCategoryOrQuery() {
+        var navigation = SettingsNavigation(page: .cloud, query: "private query with no match")
+        XCTAssertNil(navigation.current)
+        XCTAssertEqual(navigation.spokenSelection, "No matching settings")
+        navigation.query = "folder"
+        XCTAssertEqual(navigation.current, .imports)
+        navigation.page = .processed
+        XCTAssertEqual(navigation.current, .processed)
+        XCTAssertEqual(navigation.spokenSelection, "Processed Files")
+    }
+}

@@ -1,5 +1,13 @@
 # Validation
 
+## StowKit 2.0 RC 2 development (24)
+
+The isolated Apple silicon suite passed 278 tests. After adjusting speech timing, 11 focused settings and home tests passed. Tests cover spoken category selection, search previews, cancellation and empty results.
+
+In RC 1, Return and Escape could leave focus on the window. In RC 2, Return selected Backup & Restore and an immediate Up selected iCloud. Escape from an OCR preview restored iCloud and Down selected Backup & Restore. The selection stayed on the row during the repeat command. With VoiceOver on, View exposed Repeat Settings Category. Shift-Command-L spoke “Backup and Restore” in full. The command disappeared when VoiceOver was turned off.
+
+The remote session also interrupted speech in Apple’s System Settings with window-sharing announcements. Some RC 2 speech was still interrupted. Verify at the Mac without remote window sharing before marking uninterrupted speech as passed.
+
 ## StowKit 2.0 RC 1 distribution (23)
 
 The Apple silicon suite passed 276 tests in 175 seconds under a separate application identity. New tests cover category search, direct links, decoding the original file detail choices and previewing folder layouts. The test logs include intermittent Core Data file-open diagnostics also present in Beta 9 test runs. Their cause remains unconfirmed.

@@ -6,6 +6,7 @@ struct StowKitApp: App {
     @NSApplicationDelegateAdaptor(StowKitAppDelegate.self) private var appDelegate
     private var library: LibraryStore { appDelegate.library }
     @FocusedValue(\.focusSettingsSearch) private var focusSettingsSearch
+    @FocusedValue(\.repeatSettingsCategory) private var repeatSettingsCategory
     @State private var updater = Updater()
     /// The library, unless a Debug build was asked for the OCR probe instead.
     @ViewBuilder private var main: some View {
@@ -36,6 +37,12 @@ struct StowKitApp: App {
             if updater.isAvailable {
                 CommandGroup(after: .appInfo) {
                     Button("Check for Updates…") { updater.checkForUpdates() }.disabled(!updater.canCheck)
+                }
+            }
+            CommandGroup(after: .toolbar) {
+                if let repeatSettingsCategory {
+                    Button("Repeat Settings Category", action: repeatSettingsCategory)
+                        .keyboardShortcut("l", modifiers: [.command, .shift])
                 }
             }
             CommandGroup(after: .newItem) {
