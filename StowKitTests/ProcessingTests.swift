@@ -1,3 +1,4 @@
+import PDFKit
 import XCTest
 import SwiftData
 import CoreGraphics
@@ -24,6 +25,51 @@ import UniformTypeIdentifiers
     override func tearDown() async throws {
         importer = nil; repository = nil; storage = nil
         if let directory { try? FileManager.default.removeItem(at: directory) }
+    }
+
+    func testPageWorkspaceSplitsCombinesAndPreservesOriginals() async throws {
+        let first = try await importer.importFile(makePDF("Insurance.pdf", mixed: true)).document
+        let second = try await importer.importFile(makePDF("Statement.pdf")).document
+        let editor = PDFWorkspace()
+        var pages = try await editor.load([first, second], storage: storage)
+        XCTAssertEqual(pages.count, 3)
+        XCTAssertFalse(pages[0].likelyBlank)
+        pages.swapAt(0, 2)
+        pages[0].turns = 1
+        pages[1].included = false
+        pages[1].splitBefore = true
+        let split = try await editor.write(pages, title: "Policy.pdf", into: directory)
+        XCTAssertEqual(split.map(\.lastPathComponent), ["Policy 1.pdf", "Policy 2.pdf"])
+        let page = try XCTUnwrap(PDFDocument(url: split[0])?.page(at: 0))
+        XCTAssertEqual(page.rotation, 90)
+        XCTAssertTrue(page.string?.contains("INSURANCE") == true)
+        pages[1].splitBefore = false
+        let combined = try await editor.write(pages, title: "Combined", into: directory)
+        XCTAssertEqual(PDFDocument(url: combined[0])?.pageCount, 2)
+        let result = try await importer.importFile(combined[0])
+        XCTAssertFalse(result.isDuplicate)
+        for doc in [first, second] {
+            let url = try await storage.localOriginal(for: doc)
+            let hash = try await storage.hash(url)
+            XCTAssertEqual(hash, doc.contentHash)
+        }
+    }
+
+    func testPageWorkspaceFlagsBlankAndRejectsLockedDocuments() async throws {
+        let blank = directory.appendingPathComponent("Blank.pdf")
+        var rect = CGRect(x: 0, y: 0, width: 400, height: 600)
+        let ctx = try XCTUnwrap(CGContext(blank as CFURL, mediaBox: &rect, nil))
+        ctx.beginPDFPage(nil); ctx.endPDFPage(); ctx.closePDF()
+        let editor = PDFWorkspace()
+        let doc = try await importer.importFile(blank).document
+        let pages = try await editor.load([doc], storage: storage)
+        XCTAssertTrue(pages[0].likelyBlank)
+        XCTAssertTrue(pages[0].included)
+        let locked = try await importer.importFile(makePDF("Locked.pdf", password: "test")).document
+        do {
+            _ = try await editor.load([locked], storage: storage)
+            XCTFail("Locked page accepted")
+        } catch ScanEditError.protectedPDF {}
     }
 
     func testV1MigrationPreservesArchiveAndBackfillsJobs() async throws {

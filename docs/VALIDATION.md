@@ -1,5 +1,9 @@
 # Validation
 
+## StowKit 2.0 Beta 7 development (20)
+
+January 1, 2027 · 34 targeted tests passed in 78.9 seconds in a separate test app. Generated PDFs covered split boundaries, excluded pages, rotation, merging, preserved text, reimport, unchanged source hashes, blank-page hints and locked-file rejection. A separate hosted render showed the editor with two pages. Synthetic email covered attachment staging, repeated delivery, inline image exclusion, malformed input and archive import. Compiled the Apple Mail scripts without running them against a mailbox. Automation permissions, real message delivery, signed distribution and automatic updating from Beta 6 remain untested.
+
 ## StowKit 2.0 Beta 6 distribution (19)
 
 January 1, 2027 · Verified the filing preview, rule suggestions and similarity scan against an isolated local snapshot. Verified collision handling with temporary synthetic bytes. No private document data is included here. The five Home tests passed after the updater change, including the channel check. The earlier 250-test run predates that change.

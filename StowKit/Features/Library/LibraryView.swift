@@ -311,6 +311,7 @@ struct LibraryView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .stowKitHome)) { _ in library.showOverview() }
+        .sheet(isPresented: $library.showPDFWorkspace) { PDFWorkspaceView(library: library) }
         .sheet(isPresented: $library.showSimilar) { SimilarDocumentsView(library: library) }
         .sheet(isPresented: $library.showOrganizeInbox) { OrganizeInboxView(library: library) }
         .alert("paperless-ngx Import Finished", isPresented: Binding(get: { library.paperlessSummary != nil }, set: { if !$0 { library.paperlessSummary = nil } })) {

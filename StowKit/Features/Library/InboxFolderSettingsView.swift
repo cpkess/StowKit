@@ -89,6 +89,18 @@ struct InboxFolderSettingsView: View {
         }
 
         if let inbox = library.inboxFolder, let scan = inbox.url {
+            Section("Apple Mail") {
+                Toggle("Import attachments from the StowKit mailbox", isOn: Binding(
+                    get: { inbox.mailEnabled }, set: { inbox.setMailEnabled($0) }))
+                    .disabled(!library.canConfigureFolder || inbox.scanning)
+                Text("Create one top-level mailbox named StowKit in an account in Mail. Keep Mail open. All existing and new messages in that mailbox are checked. PDFs and attached JPEG, PNG and HEIC images go to the scan folder, where anyone with access can read them. Messages stay in Mail.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if inbox.mailEnabled {
+                    Text(inbox.mailStatus).font(.callout)
+                    Button("Check Mail Now") { library.checkInboxFolder() }
+                        .disabled(inbox.scanning || inbox.paused || !library.canConfigureFolder)
+                }
+            }
             Section("Processed folder") {
                 ProcessedFolderPicker(scan: scan, custom: inbox.customProcessedFolder,
                                       unavailable: inbox.needsProcessedReconnect,

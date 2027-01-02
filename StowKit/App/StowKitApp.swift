@@ -60,6 +60,8 @@ struct StowKitApp: App {
                 }.disabled(!library.canReceiveFiles || library.selectedIDs.isEmpty || library.readerSettings?.allowsImages != true)
                 Button("Suggest with Configured Model") { library.useModelForSelection() }
                     .disabled(!library.canReceiveFiles || library.selectedIDs.isEmpty || library.readerSettings?.config.enabled != true)
+                Button("Organize PDF Pages…") { library.showPDFWorkspace = true }
+                    .disabled(!library.canReceiveFiles || library.selectedIDs.isEmpty)
                 Button("Find Similar Documents…") { library.showSimilar = true }
                     .disabled(!library.isReady || library.textSearchService == nil)
                 Button("Organize Inbox…") { library.showInbox(); library.showOrganizeInbox = true }

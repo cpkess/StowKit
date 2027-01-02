@@ -1,4 +1,5 @@
 import XCTest
+import AppKit
 import CoreGraphics
 import CoreText
 @testable import StowKit
@@ -49,6 +50,60 @@ import CoreText
                                  onImported: onImported)
         if folder.url == nil { folder.configure(FilingOptions(storage: .database, byCollection: false)) }
         return (folder, repository)
+    }
+
+    func testMailScriptsCompileWithoutReadingMail() throws {
+        for source in [MailIntake.script, MailIntake.messageScript(42)] {
+            var error: NSDictionary?
+            let code = try XCTUnwrap(NSAppleScript(source: source))
+            XCTAssertTrue(code.compileAndReturnError(&error), "\(String(describing: error))")
+        }
+    }
+
+    func testMailAttachmentRetriesAndFolderImport() async throws {
+        let url = try pdf("Example.pdf")
+        let bytes = try Data(contentsOf: url)
+        try FileManager.default.removeItem(at: url)
+        let message = """
+        From: fictional@example.invalid
+        Content-Type: multipart/mixed;
+         boundary="Example-42"
+
+        --Example-42
+        Content-Type: text/plain
+
+        Fictional statement
+        --Example-42
+        Content-Type: image/png
+        Content-Disposition: inline
+        Content-Transfer-Encoding: base64
+
+        ZmFrZQ==
+        --Example-42
+        Content-Type: application/pdf
+        Content-Disposition: attachment; filename="../../untrusted.pdf"
+        Content-Transfer-Encoding: base64
+
+        \(bytes.base64EncodedString(options: .lineLength64Characters))
+        --Example-42--
+        """
+        let attachments = try MailIntake.attachments(message.replacingOccurrences(of: "\n", with: "\r\n"))
+        XCTAssertEqual(attachments.count, 1)
+        let item = try XCTUnwrap(attachments.first)
+        XCTAssertFalse(item.name.contains("/"))
+        XCTAssertEqual(item.data, bytes)
+        try MailIntake.stage(item, in: inbox)
+        try MailIntake.stage(item, in: inbox)
+        XCTAssertEqual(try InboxFiles.candidates(in: inbox).count, 1)
+        let (watcher, archive) = try await folder()
+        try watcher.use(inbox)
+        watcher.stop()
+        XCTAssertFalse(watcher.mailEnabled)
+        await watcher.scan()
+        XCTAssertEqual(try archive.documentCount(), 1)
+        XCTAssertNotNil(try archive.matching(hash: item.fingerprint))
+        XCTAssertThrowsError(try MailIntake.attachments(message.replacingOccurrences(of: "--Example-42--", with: "")))
+        XCTAssertThrowsError(try MailIntake.attachments(message.replacingOccurrences(of: "base64", with: "unsupported")))
     }
 
     func testBackgroundImportThroughFilingAndFullTextSearchWithoutAWindow() async throws {

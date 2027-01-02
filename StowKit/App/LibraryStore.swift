@@ -145,6 +145,36 @@ final class LibraryStore {
     var paperlessSummary: String?
     @ObservationIgnored private var exportTask: Task<Void, Never>?
     var isOrganizingInbox = false
+    var showPDFWorkspace = false
+    func selectedPDFs() throws -> [HouseholdDocument] {
+        guard let repository, canReceiveFiles else { throw ArchiveError.missingRecord }
+        var ordered = documents.filter { selectedIDs.contains($0.id) }
+        for id in selectedIDs.subtracting(ordered.map(\.id)) {
+            guard let doc = try repository.document(id) else { throw ArchiveError.missingRecord }
+            ordered.append(doc)
+        }
+        return ordered
+    }
+
+    func importPageCopies(_ files: [URL]) async throws -> Int {
+        guard let importer, canReceiveFiles, allowCloudEdit() else { throw ArchiveError.missingRecord }
+        var count = 0
+        defer {
+            refreshProcessingOverview()
+            refreshTextSearch()
+            if processingEnabled { processor?.start(); intelligenceProcessor?.start() }
+            syncNow()
+            lastImportMessage = "Created \(count) PDF copies"
+        }
+        for url in files {
+            try Task.checkCancellation()
+            guard canReceiveFiles else { throw ArchiveError.missingRecord }
+            let result = try await importer.importFile(url)
+            if !result.isDuplicate { count += 1 }
+        }
+        return count
+    }
+
     var showSimilar = false
     var showOrganizeInbox = false
 

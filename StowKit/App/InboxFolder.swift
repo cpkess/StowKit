@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import AppKit
 
 /// One processing Mac chooses the folder. Only that Mac and that archive remember its access.
 @MainActor @Observable final class InboxFolder {
@@ -7,6 +8,61 @@ import Observation
     private(set) var url: URL?
     private(set) var status = ""
     private(set) var scanning = false
+    private(set) var mailEnabled = false
+    private(set) var mailStatus = ""
+    private let mailReader = MailIntake.Reader()
+    private var mailOffset = 0
+    private var lastMailCheck = Date.distantPast
+
+    func setMailEnabled(_ enabled: Bool) {
+        guard !staging, url != nil, canImport() else { return }
+        mailEnabled = enabled
+        defaults.set(enabled, forKey: key + ".mail")
+        mailStatus = enabled ? "Waiting for Mail…" : ""
+        lastMailCheck = .distantPast
+        if enabled { Task { await scan(retry: true) } }
+    }
+
+    private func checkMail(_ folder: URL, generation current: Int) async {
+        func allowed() -> Bool { current == generation && canImport() && mailEnabled && !Task.isCancelled }
+        guard allowed() else { return }
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.mail").isEmpty == false else {
+            mailStatus = "Open Mail on this Mac to check the StowKit mailbox."
+            return
+        }
+        lastMailCheck = Date()
+        do {
+            let ids = try await mailReader.messages()
+            var done = Set(defaults.stringArray(forKey: key + ".mailMessages") ?? [])
+            let present = Set(ids.map { String($0) })
+            done.formIntersection(present)
+            var count = 0
+            var issue: String?
+            let pending = ids.filter { !done.contains(String($0)) }
+            let offset = pending.isEmpty ? 0 : mailOffset % pending.count
+            let batch = (pending.dropFirst(offset) + pending.prefix(offset)).prefix(20)
+            mailOffset = offset + batch.count
+            for id in batch {
+                guard allowed() else { return }
+                do {
+                    let attachments = try await mailReader.read(id)
+                    guard allowed() else { return }
+                    for attachment in attachments {
+                        guard try importer.repository.matching(hash: attachment.fingerprint) == nil else { continue }
+                        guard allowed() else { return }
+                        try await mailReader.deliver(attachment, to: folder)
+                        count += 1
+                    }
+                    guard allowed() else { return }
+                    done.insert(String(id))
+                    defaults.set(Array(done), forKey: key + ".mailMessages")
+                } catch { issue = error.localizedDescription }
+            }
+            guard allowed() else { return }
+            let remaining = present.subtracting(done).count
+            mailStatus = "Checked Mail · \(count) attachments queued · \(remaining) messages pending" + (issue.map { "\n" + $0 } ?? "")
+        } catch { if allowed() { mailStatus = error.localizedDescription } }
+    }
     private(set) var paused = false
     private(set) var issues: [String: String] = [:]
     private(set) var lastArrival: (id: UUID, name: String, duplicate: Bool, date: Date)?
@@ -52,6 +108,7 @@ import Observation
             // Do not silently publish metadata into an existing, possibly shared destination.
             filing = FilingOptions(storage: .database, byCollection: false)
         }
+        mailEnabled = defaults.bool(forKey: key + ".mail")
         paused = defaults.bool(forKey: key + ".paused")
         url = resolveBookmark(key)
         restoreProcessedFolder()
@@ -92,6 +149,9 @@ import Observation
         refiling?.reset()
         configure(options ?? filing)
         saveProcessedFolder(processed, bookmark: output)
+        mailEnabled = false
+        mailStatus = ""
+        defaults.removeObject(forKey: key + ".mail")
         defaults.set(bookmark, forKey: key)
         defaults.removeObject(forKey: Self.bookmarkKey)
         defaults.removeObject(forKey: key + ".paused")
@@ -145,6 +205,9 @@ import Observation
         stop()
         refiling?.reset()
         saveProcessedFolder(nil, bookmark: nil)
+        mailEnabled = false
+        mailStatus = ""
+        defaults.removeObject(forKey: key + ".mail")
         defaults.removeObject(forKey: key)
         defaults.removeObject(forKey: key + ".paused")
         defaults.removeObject(forKey: Self.bookmarkKey)
@@ -201,6 +264,10 @@ import Observation
         let scoped = folder.startAccessingSecurityScopedResource()
         defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
         func allowed() -> Bool { generation == current && !Task.isCancelled && canImport() }
+        if mailEnabled && !staging && (retry || Date().timeIntervalSince(lastMailCheck) >= 120) {
+            await checkMail(folder, generation: current)
+            guard allowed() else { return }
+        }
         let listing: InboxFiles.Listing
         do {
             listing = try await InboxFiles.list(folder)

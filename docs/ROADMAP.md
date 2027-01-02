@@ -1,8 +1,8 @@
 # StowKit release plan
 
-Baseline · 2.0 Beta 5 (18)
+Baseline · 2.0 Beta 6 (19)
 
-In development · 2.0 Beta 6
+In development · [2.0 Beta 7 (20)](releases/v2.0.0-beta.7.md)
 
 Scope · A private household archive on a Mac, with iCloud Drive for intake and optional CloudKit sync. Release order reflects priorities. Dates depend on verification.
 
@@ -22,6 +22,12 @@ Drop a document into iCloud Drive from any device. One designated Mac reads, org
 | **2.1** | Spotlight, Shortcuts, Finder actions, Reminders and processing host reliability | Opt-in integrations respect privacy settings. Queued work resumes after restart, sleep and network loss. |
 | **2.2** | Native iPhone and iPad companion | Scan, search, review, share and access selected originals offline. Test private and household permissions on separate devices and accounts. |
 | **2.3** | Ask Your Library, version comparisons and financial reporting | Answers cite documents and pages. Calculations use verified amounts and disclose missing evidence. |
+
+## Beta 7 delivery checklist
+
+1. **Implemented in development** · Select PDF pages, merge, rotate, reorder, split and exclude blank candidates. Keep originals. Check the results with real scanner output before release.
+2. **Experimental** · Poll one dedicated Apple Mail mailbox. Stage supported attachments in the watched folder. Verify macOS permission handling, downloaded attachments, retries and delivery from another device using a dedicated test mailbox.
+3. **Before distribution** · Run the full suite, check signed entitlements and the beta update from build 19, and verify the final notarized DMG.
 
 ## Beta 6 delivery checklist
 

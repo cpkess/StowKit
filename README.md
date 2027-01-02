@@ -1,6 +1,6 @@
 # StowKit
 
-[Release plan and Beta 6 progress](docs/ROADMAP.md)
+[Release plan](docs/ROADMAP.md) · [Beta 7 development preview](docs/releases/v2.0.0-beta.7.md)
 
 StowKit is a native macOS archive for household documents. Save a scan to iCloud Drive from your phone, let one Mac read and file it, then find it by searching for words on the page. You can also use a local folder or import files directly. No separate server is required.
 
