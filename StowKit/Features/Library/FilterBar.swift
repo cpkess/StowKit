@@ -3,12 +3,18 @@ import SwiftUI
 /// Under the search field: a Filter menu, the active filters as removable chips, and Save View.
 struct FilterBar: View {
     @Bindable var library: LibraryStore
+    @State private var advanced = false
     @State private var naming = false
     @State private var viewName = ""
 
     var body: some View {
         HStack(spacing: 6) {
             Menu {
+                Button("Amount, Dates & Fields…") { advanced = true }
+                Toggle("Include Related Words", isOn: Binding(
+                    get: { library.filter.relatedTerms == true },
+                    set: { library.filter.relatedTerms = $0 ? true : nil }))
+                Divider()
                 if !library.facets.tags.isEmpty {
                     Menu("Tag") { ForEach(library.facets.tags.prefix(40), id: \.name) { tag in Button("\(tag.name) (\(tag.count))") { library.filter.tag = tag.name } } }
                 }
@@ -52,6 +58,7 @@ struct FilterBar: View {
             }
         }
         .padding(.horizontal, 12).padding(.bottom, 8)
+        .sheet(isPresented: $advanced) { AdvancedSearchView(filter: library.filter) { library.filter = $0 } }
         .alert("Save View", isPresented: $naming) {
             TextField("Name", text: $viewName)
             Button("Save") { library.saveCurrentView(named: viewName) }
@@ -64,6 +71,7 @@ struct FilterBar: View {
 struct SidebarExtras: View {
     @Bindable var library: LibraryStore
     @State private var renaming: String?
+    @State private var profiles = false
     @State private var renamingEntity: String?
     @State private var newName = ""
     var body: some View {
@@ -78,6 +86,9 @@ struct SidebarExtras: View {
         }
         if !library.facets.entities.isEmpty {
             Section("People & Things") {
+                Button("Household Profiles…", systemImage: "person.2") { profiles = true }
+                    .buttonStyle(.plain)
+                    .sheet(isPresented: $profiles) { HouseholdProfilesView(library: library) }
                 ForEach(library.facets.entities.prefix(12), id: \.name) { entity in
                     Button { library.showEntity(entity.name) } label: {
                         Label(entity.name, systemImage: library.kind(of: entity.name)?.symbol ?? "circle.grid.2x2")

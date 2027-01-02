@@ -73,13 +73,17 @@ import SwiftData
     private func export(_ documents: [HouseholdDocument], context: ModelContext, index: FullTextIndex, removing: [UUID] = []) throws {
         let ids = documents.map(\.id)
         let pages = try context.fetch(FetchDescriptor<Page>(predicate: #Predicate { ids.contains($0.documentID) }, sortBy: [SortDescriptor(\.pageIndex)]))
+        let fieldKeys = ids.map(LocalFields.key)
+        let rows = try context.fetch(FetchDescriptor<ArchiveSchemaV6.SyncCheckpoint>(predicate: #Predicate { fieldKeys.contains($0.key) }))
+        var fields: [String: [String: String]] = [:]
+        for row in rows { fields[row.key] = try JSONDecoder().decode([String: String].self, from: Data(row.value.utf8)) }
         let grouped = Dictionary(grouping: pages, by: \.documentID)
         let failed = "failed"
         let failures = Set(try context.fetch(FetchDescriptor<Job>(predicate: #Predicate { ids.contains($0.documentID) && $0.state == failed })).map(\.documentID))
         try index.transaction {
             for id in removing { try index.remove(id.uuidString) }
             for document in documents {
-                try index.replace(document, body: grouped[document.id, default: []].map(\.text).joined(separator: "\n\n"), failed: failures.contains(document.id))
+                try index.replace(document, body: grouped[document.id, default: []].map(\.text).joined(separator: "\n\n"), failed: failures.contains(document.id), fields: fields[LocalFields.key(document.id)] ?? [:])
             }
         }
     }

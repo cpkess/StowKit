@@ -376,6 +376,19 @@ final class LibraryStore {
             } catch { errorMessage = error.localizedDescription }
         }
     }
+    func customFields(_ id: UUID) throws -> [String: String] {
+        guard let repository else { throw ArchiveError.missingRecord }
+        return try repository.customFields(id)
+    }
+    func saveCustomFields(_ values: [String: String], for id: UUID) throws {
+        guard canReceiveFiles, let repository else { throw ArchiveError.missingRecord }
+        try repository.saveCustomFields(values, for: id)
+        refreshTextSearch(resetLimit: false)
+    }
+    func profileDocuments(_ entity: String) async throws -> SearchPage {
+        guard let textSearchService else { throw ArchiveError.missingRecord }
+        return try await textSearchService.search("", destination: .recent, filter: LibraryFilter(entity: entity), newestFirst: true)
+    }
     func showEntity(_ name: String) { destination = .recent; search = ""; filter = LibraryFilter(entity: name) }
     func kind(of entity: String) -> EntityKind? { entityKinds[entity.lowercased()] }
     func setKind(_ kind: EntityKind?, for entity: String) {

@@ -2,7 +2,7 @@
 
 Baseline · [2.0 Beta 7 (20)](releases/v2.0.0-beta.7.md)
 
-Next milestone · 2.0 Beta 8
+In development · [2.0 Beta 8 (21)](releases/v2.0.0-beta.8.md)
 
 Scope · A private household archive on a Mac, with iCloud Drive for intake and optional CloudKit sync. Release order reflects priorities. Dates depend on verification.
 
@@ -22,6 +22,14 @@ Drop a document into iCloud Drive from any device. One designated Mac reads, org
 | **2.1** | Spotlight, Shortcuts, Finder actions, Reminders and processing host reliability | Opt-in integrations respect privacy settings. Queued work resumes after restart, sleep and network loss. |
 | **2.2** | Native iPhone and iPad companion | Scan, search, review, share and access selected originals offline. Test private and household permissions on separate devices and accounts. |
 | **2.3** | Ask Your Library, version comparisons and financial reporting | Answers cite documents and pages. Calculations use verified amounts and disclose missing evidence. |
+
+## Beta 8 delivery checklist
+
+1. **Implemented in development** · Combine amounts, document dates, a custom field, relationships and text in saved views. Rebuild the search cache from the archive.
+2. **Implemented locally** · Edit searchable name/value fields per document. Decide how to preserve fields across export, restore and iCloud before relying on them for essential records.
+3. **In progress** · Expand English search terms locally while preserving quoted phrases. Evaluate sentence-level semantic retrieval against realistic queries and verify fallback with language assets unavailable.
+4. **Implemented in development** · Browse household profiles, assign kinds and search linked documents. Verify navigation, long lists and accessibility with a representative archive.
+5. **Before distribution** · Validate a Beta 7 upgrade, indexing performance and saved views on a copy of a real archive. Verify the signed installer and updater.
 
 ## Beta 7 delivery checklist
 

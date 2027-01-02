@@ -4,6 +4,7 @@ import QuickLook
 struct DocumentDetailView: View {
     @Binding var document: HouseholdDocument
     let collections: [LibraryCollection]
+    var fieldStore: LibraryStore? = nil
     let storage: DocumentStorageManager
     let thumbnails: ThumbnailService
     let openCopy: () -> Void
@@ -95,6 +96,9 @@ struct DocumentDetailView: View {
                             }
                             if let related, let openDocument, !document.entityList.isEmpty {
                                 RelatedDocumentsView(document: document, load: related, open: openDocument)
+                            }
+                            if let fieldStore {
+                                DocumentFieldsView(library: fieldStore, id: document.id, trashed: document.trashedAt != nil)
                             }
                             UnderstandingInspector(snapshot: analysis, isTrashed: document.trashedAt != nil, retry: retryAnalysis, apply: applyAnalysis)
                             DisclosureGroup("More Details", isExpanded: $showMore) {

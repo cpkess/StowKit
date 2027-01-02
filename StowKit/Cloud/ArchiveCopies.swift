@@ -34,7 +34,7 @@ import Foundation
         guard try other.pendingSyncOperations(limit: 1).isEmpty, try other.openConflictRecords().isEmpty,
               try other.pendingTextUploads().isEmpty, try other.pendingFilePurges().isEmpty,
               try other.pendingCloudPurges().isEmpty, try other.filingRules().isEmpty,
-              try other.savedViews().isEmpty, try other.entityKinds().isEmpty, try other.addedReminders().isEmpty
+              try !other.hasLocalFields(), try other.savedViews().isEmpty, try other.entityKinds().isEmpty, try other.addedReminders().isEmpty
         else { return false }
         let originals = Dictionary(try archive.documents().map { ($0.contentHash, $0) }, uniquingKeysWith: { first, _ in first })
         let documents = try other.documents()

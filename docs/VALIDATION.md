@@ -1,5 +1,11 @@
 # Validation
 
+## StowKit 2.0 Beta 8 development (21)
+
+All 258 hosted tests passed on Apple silicon in 188.3 seconds using an isolated app identity and temporary archives. New checks cover amount parsing, inclusive limits, older filter decoding, saved queries after reopening and rebuilding, quoted phrases, field edits and removal, shared profiles and Trash exclusion.
+
+Rendered advanced filters and household profiles on macOS with fictional data. Increased the filter sheet height to show the exact-value row with both date pickers open and revised profile count wording. All seven filter tests and a temporary rendering test passed after these adjustments. A real archive upgrade, language model quality, signed distribution and updater checks remain outstanding.
+
 ## StowKit 2.0 Beta 7 distribution (20)
 
 January 1, 2027 · All 255 hosted tests passed in 126.5 seconds on Apple silicon. An isolated signed StowKit build checked a dedicated iCloud mailbox in Apple Mail. A fictional PDF arrived inline. After correcting the parser and adding a regression test, the watcher imported one attachment with matching SHA-256, then queued zero attachments on retry. Only a temporary archive was used. Other mail providers, cross-device delivery and Intel execution were not tested.

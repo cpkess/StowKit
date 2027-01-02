@@ -215,7 +215,7 @@ struct LibraryView: View {
         if library.selectedIDs.count > 1 {
             BulkEditView(library: library, ids: library.selectedIDs)
         } else if let document = library.selectedDocument {
-            DocumentDetailView(document: library.binding(for: document), collections: library.collections,
+            DocumentDetailView(document: library.binding(for: document), collections: library.collections, fieldStore: library,
                 storage: library.storage, thumbnails: library.thumbnails,
                 openCopy: { library.openCopy(document) },
                 trashOrRestore: { document.trashedAt == nil ? library.moveToTrash(document.id) : library.restore(document.id) },

@@ -19,8 +19,8 @@ final class FullTextIndex {
             try execute("PRAGMA journal_mode=WAL")
             try execute("PRAGMA synchronous=FULL")
             try execute("CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            // ":2" added filter columns and tags, ":3" entities (1.5); a changed identity rebuilds from saved data.
-            let identity = archiveID.uuidString + ":3"
+            // ":2" added filter columns and tags, ":3" entities, ":4" amounts and custom fields; a changed identity rebuilds from saved data.
+            let identity = archiveID.uuidString + ":4"
             let oldIdentity = try rows("SELECT value FROM info WHERE key='identity'").first?.first
             if oldIdentity != identity {
                 try execute("DROP TABLE IF EXISTS content")
@@ -28,9 +28,12 @@ final class FullTextIndex {
                 try execute("DROP TABLE IF EXISTS collections")
                 try execute("DROP TABLE IF EXISTS tags")
                 try execute("DROP TABLE IF EXISTS entities")
+                try execute("DROP TABLE IF EXISTS custom_fields")
                 try execute("DELETE FROM info")
             }
-            try execute("CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, title TEXT NOT NULL, imported REAL NOT NULL, bytes INTEGER NOT NULL, trashed INTEGER NOT NULL, favorite INTEGER NOT NULL, inbox INTEGER NOT NULL, sender TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', dated REAL NOT NULL DEFAULT 0, due REAL, expires REAL)")
+            try execute("CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, title TEXT NOT NULL, imported REAL NOT NULL, bytes INTEGER NOT NULL, trashed INTEGER NOT NULL, favorite INTEGER NOT NULL, inbox INTEGER NOT NULL, sender TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', dated REAL NOT NULL DEFAULT 0, due REAL, expires REAL, cents INTEGER)")
+            try execute("CREATE TABLE IF NOT EXISTS custom_fields (documentID TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(documentID,field))")
+            try execute("CREATE INDEX IF NOT EXISTS custom_lookup ON custom_fields(field,value)")
             try execute("CREATE INDEX IF NOT EXISTS document_date ON documents(trashed, imported DESC, id)")
             try execute("CREATE INDEX IF NOT EXISTS document_title ON documents(trashed, title COLLATE NOCASE, id)")
             try execute("CREATE TABLE IF NOT EXISTS collections (documentID TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(name, documentID))")
@@ -87,6 +90,7 @@ final class FullTextIndex {
             try execute("DELETE FROM collections")
             try execute("DELETE FROM tags")
             try execute("DELETE FROM entities")
+            try execute("DELETE FROM custom_fields")
             try execute("DELETE FROM documents")
             try execute("DELETE FROM info WHERE key='built'")
         }
@@ -96,15 +100,20 @@ final class FullTextIndex {
         do { try work(); try execute("COMMIT") }
         catch { try? execute("ROLLBACK"); throw error }
     }
-    func replace(_ document: HouseholdDocument, body: String, failed: Bool) throws {
+    func replace(_ document: HouseholdDocument, body: String, failed: Bool, fields: [String: String] = [:]) throws {
         let id = document.id.uuidString
         try remove(id)
         try execute("INSERT INTO documents(id,title,imported,bytes,trashed,favorite,inbox,sender,kind,dated,due,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", [id, document.title, String(document.importedAt.timeIntervalSince1970), String(document.fileSize), document.trashedAt == nil ? "0" : "1", document.favorite ? "1" : "0", document.needsReview || failed ? "1" : "0", document.correspondent, document.documentType, String(document.documentDate.timeIntervalSince1970)])
         // Optional dates stay NULL when absent (binding "" would make them compare as text).
         if let due = document.dueDate { try execute("UPDATE documents SET due=? WHERE id=?", [String(due.timeIntervalSince1970), id]) }
         if let expires = document.expiresAt { try execute("UPDATE documents SET expires=? WHERE id=?", [String(expires.timeIntervalSince1970), id]) }
+        if let cents = SearchAmount.cents(document.amount) { try execute("UPDATE documents SET cents=? WHERE id=?", [String(cents), id]) }
         let rowID = sqlite3_last_insert_rowid(database)
-        try execute("INSERT INTO content(rowid,title,correspondent,metadata,body) VALUES(?,?,?,?,?)", [String(rowID), document.title, document.correspondent, document.searchableText, body])
+        for (name, value) in fields {
+            try execute("INSERT INTO custom_fields VALUES(?,?,?)", [id, LocalFields.normalized(name), LocalFields.normalized(value)])
+        }
+        let metadata = ([document.searchableText] + fields.keys.sorted().map { $0 + " " + (fields[$0] ?? "") }).joined(separator: " ")
+        try execute("INSERT INTO content(rowid,title,correspondent,metadata,body) VALUES(?,?,?,?,?)", [String(rowID), document.title, document.correspondent, metadata, body])
         for name in document.collections { try execute("INSERT INTO collections VALUES(?,?)", [id, name]) }
         for name in document.tagList { try execute("INSERT OR IGNORE INTO tags VALUES(?,?,?)", [id, name.lowercased(), name]) }
         for name in document.entityList { try execute("INSERT OR IGNORE INTO entities VALUES(?,?,?)", [id, name.lowercased(), name]) }
@@ -113,6 +122,7 @@ final class FullTextIndex {
         try execute("DELETE FROM content WHERE rowid IN (SELECT rowid FROM documents WHERE id=?)", [id])
         try execute("DELETE FROM collections WHERE documentID=?", [id])
         try execute("DELETE FROM tags WHERE documentID=?", [id])
+        try execute("DELETE FROM custom_fields WHERE documentID=?", [id])
         try execute("DELETE FROM entities WHERE documentID=?", [id])
         try execute("DELETE FROM documents WHERE id=?", [id])
     }
@@ -141,7 +151,7 @@ final class FullTextIndex {
     }
     func search(_ query: String, destination: LibraryDestination?, filter: LibraryFilter = LibraryFilter(), newestFirst: Bool, offset: Int, limit: Int) throws -> (rows: [[String]], total: Int) {
         let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let expression = SearchQuery.expression(query)
+        let expression = SearchQuery.expression(query, related: filter.relatedTerms == true)
         if searching && expression == nil { return ([], 0) }
         var filters = [destination == .trash ? "d.trashed=1" : "d.trashed=0"]
         var values: [String] = []
@@ -179,6 +189,14 @@ final class FullTextIndex {
         if let entity = filter.entity { sql.append("EXISTS (SELECT 1 FROM entities e WHERE e.documentID=d.id AND e.key=?)"); values.append(entity.lowercased()) }
         if let sender = filter.sender { sql.append("d.sender=? COLLATE NOCASE"); values.append(sender) }
         if let type = filter.type { sql.append("d.kind=? COLLATE NOCASE"); values.append(type) }
+        if let low = filter.minimumCents { sql.append("d.cents>=?"); values.append(String(low)) }
+        if let high = filter.maximumCents { sql.append("d.cents<=?"); values.append(String(high)) }
+        if let field = filter.fieldName {
+            var clause = "EXISTS (SELECT 1 FROM custom_fields f WHERE f.documentID=d.id AND f.field=?"
+            values.append(LocalFields.normalized(field))
+            if let value = filter.fieldValue { clause += " AND f.value=?"; values.append(LocalFields.normalized(value)) }
+            sql.append(clause + ")")
+        }
         if let period = filter.period {
             let (start, end) = period.bounds(now: now)
             sql.append("d.dated>=? AND d.dated<?"); values += [String(start.timeIntervalSince1970), String(end.timeIntervalSince1970)]
@@ -203,7 +221,7 @@ final class FullTextIndex {
         }
         var facets = LibraryFacets()
         facets.tags = try counted("SELECT min(t.name), count(*) FROM tags t JOIN documents d ON d.id=t.documentID WHERE d.trashed=0 GROUP BY t.key ORDER BY count(*) DESC, min(t.name) LIMIT 200")
-        facets.entities = try counted("SELECT min(e.name), count(*) FROM entities e JOIN documents d ON d.id=e.documentID WHERE d.trashed=0 GROUP BY e.key ORDER BY count(*) DESC, min(e.name) LIMIT 200")
+        facets.entities = try counted("SELECT min(e.name), count(*) FROM entities e JOIN documents d ON d.id=e.documentID WHERE d.trashed=0 GROUP BY e.key ORDER BY count(*) DESC, min(e.name)")
         facets.senders = try counted("SELECT min(sender), count(*) FROM documents WHERE trashed=0 AND sender<>'' GROUP BY sender COLLATE NOCASE ORDER BY count(*) DESC LIMIT 40")
         facets.types = try counted("SELECT min(kind), count(*) FROM documents WHERE trashed=0 AND kind<>'' GROUP BY kind COLLATE NOCASE ORDER BY count(*) DESC LIMIT 40")
         facets.years = try rows("SELECT DISTINCT CAST(strftime('%Y', dated, 'unixepoch', 'localtime') AS INTEGER) FROM documents WHERE trashed=0 AND dated>0 ORDER BY 1 DESC").compactMap { Int($0[0]) }

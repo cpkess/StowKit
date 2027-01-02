@@ -37,6 +37,70 @@ import CryptoKit
         try await service.search(query, destination: destination, filter: filter, newestFirst: true).hits.map(\.document.title).sorted()
     }
 
+    func testAmountParsing() {
+        XCTAssertEqual(SearchAmount.cents("$1,200.50"), 120050)
+        XCTAssertEqual(SearchAmount.cents("1200.5 USD"), 120050)
+        XCTAssertEqual(SearchAmount.cents("-$0.09"), -9)
+        XCTAssertEqual(SearchAmount.label(-9), "-0.09")
+        for value in ["", "€10", "1.234,56", "12.345", "99999999999999999999"] {
+            XCTAssertNil(SearchAmount.cents(value))
+        }
+    }
+
+    func testSavedDiscoverySearchAndReindex() async throws {
+        XCTAssertEqual(try JSONDecoder().decode(LibraryFilter.self, from: Data(#"{"noCollection":false}"#.utf8)), LibraryFilter())
+        var doc = try add("Car servicing", dated: day(-1), collections: ["Vehicles"])
+        doc.amount = "$125.50"
+        doc.entities = "Family car; Sam"
+        try repository.update(doc)
+        try repository.saveCustomFields(["Invoice": "A-42"], for: doc.id)
+        XCTAssertThrowsError(try repository.saveCustomFields(["ID": "1", " id ": "2"], for: doc.id))
+        let filter = LibraryFilter(entity: "Family car", period: .range(day(-3), day(-1)),
+                                   minimumCents: 12550, maximumCents: 12550, fieldName: "invoice", fieldValue: "a-42", relatedTerms: true)
+        let view = SavedView(name: "Repairs", destination: .collection("Vehicles"), query: "vehicle repairs", filter: filter)
+        try repository.saveSavedViews([view])
+        repository = try ArchiveRepository(root: root)
+        let saved = try XCTUnwrap(repository.savedViews().first)
+        XCTAssertEqual(saved, view)
+        try await service.rebuild()
+        let result = try await titles(saved.filter, query: saved.query, destination: saved.destination)
+        XCTAssertEqual(result, ["Car servicing"])
+        let exact = try await titles(filter, query: "\"vehicle repairs\"")
+        XCTAssertTrue(exact.isEmpty)
+        let strict = try await titles(LibraryFilter(), query: saved.query)
+        XCTAssertTrue(strict.isEmpty)
+        for excluded in [LibraryFilter(period: .range(day(-3), day(-2))), LibraryFilter(minimumCents: 12551),
+                         LibraryFilter(maximumCents: 12549), LibraryFilter(fieldName: "Invoice", fieldValue: "B")] {
+            let matches = try await titles(excluded)
+            XCTAssertTrue(matches.isEmpty)
+        }
+        try repository.saveCustomFields(["Invoice": "B"], for: doc.id)
+        let changed = try await titles(filter)
+        XCTAssertTrue(changed.isEmpty)
+        let byName = try await titles(LibraryFilter(fieldName: "Invoice"))
+        XCTAssertEqual(byName, [doc.title])
+        try repository.saveCustomFields([:], for: doc.id)
+        let removed = try await titles(LibraryFilter(fieldName: "Invoice"))
+        XCTAssertTrue(removed.isEmpty)
+        XCTAssertFalse(try repository.hasLocalFields())
+    }
+
+    func testProfilesShareOneRecordAndExcludeTrash() async throws {
+        var doc = try add("Insurance")
+        doc.entities = "Sam; Family car"
+        try repository.update(doc)
+        var discarded = try add("Expired", trashed: true)
+        discarded.entities = "Sam"
+        try repository.update(discarded)
+        let library = LibraryStore(root: root, processingEnabled: false, isolatedDefaults: UserDefaults(suiteName: UUID().uuidString)!)
+        await library.start()
+        for name in ["SAM", "Family car"] {
+            let result = try await library.profileDocuments(name)
+            XCTAssertEqual(result.hits.map(\.document.id), [doc.id])
+        }
+        await library.shutdownForSwitch()
+    }
+
     func testEachFilterNarrowsTheView() async throws {
         let lastYear = calendar.component(.year, from: Date()) - 1
         try add("Tax bill", tags: "Taxes, Home", sender: "Wood County Treasurer", type: "Bill",

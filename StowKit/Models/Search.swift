@@ -1,4 +1,5 @@
 import Foundation
+import NaturalLanguage
 
 struct SearchHit: Sendable {
     let document: HouseholdDocument
@@ -40,13 +41,34 @@ struct HomeOverview: Equatable, Sendable {
 /// Treat all user input as literal words. Quoted groups are phrases; unquoted words are prefixes.
 /// SQL and FTS operators are never accepted from user input.
 enum SearchQuery {
-    static func expression(_ input: String) -> String? {
+    private static let vocabulary = [
+        ["vehicle", "car", "automobile", "auto"], ["repair", "repairs", "maintenance", "servicing"],
+        ["bill", "invoice", "statement"], ["dental", "dentist", "orthodontic"],
+        ["home", "house", "residence"], ["tuition", "school", "education"],
+        ["warranty", "guarantee"], ["prescription", "pharmacy", "medication"]
+    ]
+    private static func clause(_ word: String, related: Bool) -> String {
+        let exact = "\"\(word)\"*"
+        guard related, word.count >= 3, word.allSatisfy(\.isLetter) else { return exact }
+        let key = word.lowercased()
+        var alternatives = vocabulary.first(where: { $0.contains(key) }) ?? []
+        if alternatives.isEmpty, let embedding = NLEmbedding.wordEmbedding(for: .english) {
+            alternatives = embedding.neighbors(for: key, maximumCount: 3).compactMap { neighbor, distance in
+                distance < 0.4 && neighbor.allSatisfy(\.isLetter) ? neighbor : nil
+            }
+        }
+        let terms = [exact] + alternatives.filter { $0 != key }.map { "\"\($0)\"" }
+        return terms.count == 1 ? exact : "(" + terms.joined(separator: " OR ") + ")"
+    }
+    static func expression(_ input: String, related: Bool = false) -> String? {
         var clauses: [String] = []
         var phrase = false
         for part in input.components(separatedBy: "\"") {
             let words = part.components(separatedBy: CharacterSet.alphanumerics.union(.nonBaseCharacters).inverted).filter { !$0.isEmpty }
             if phrase, !words.isEmpty { clauses.append("\"" + words.joined(separator: " ") + "\"") }
-            else { clauses += words.map { "\"" + $0 + "\"*" } }
+            else {
+                for word in words { clauses.append(clause(word, related: related && clauses.count < 8)) }
+            }
             phrase.toggle()
         }
         return clauses.isEmpty ? nil : clauses.joined(separator: " AND ")

@@ -242,3 +242,28 @@ extension ArchiveRepository {
         return rules
     }
 }
+
+extension ArchiveRepository {
+    func customFields(_ id: UUID) throws -> [String: String] { try storedJSON(LocalFields.key(id)) ?? [:] }
+    func hasLocalFields() throws -> Bool {
+        let prefix = LocalFields.prefix
+        return try context.fetchCount(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key.starts(with: prefix) })) > 0
+    }
+    func removeFields(_ id: UUID) throws {
+        let key = LocalFields.key(id)
+        for row in try context.fetch(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key == key })) { context.delete(row) }
+    }
+    func saveCustomFields(_ fields: [String: String], for id: UUID) throws {
+        guard let doc = try document(id), doc.trashedAt == nil else { throw ArchiveError.missingRecord }
+        guard Set(fields.keys.map(LocalFields.normalized)).count == fields.count,
+              fields.allSatisfy({ !LocalFields.normalized($0.key).isEmpty && !LocalFields.normalized($0.value).isEmpty }) else {
+            throw NSError(domain: "StowKit.Fields", code: 1, userInfo: [NSLocalizedDescriptionKey: "Give each field a unique name and a value."])
+        }
+        do {
+            if fields.isEmpty { try removeFields(id) }
+            else { try writeJSON(fields, LocalFields.key(id)) }
+            markSearchChanged(id)
+            try save()
+        } catch { context.rollback(); throw error }
+    }
+}
