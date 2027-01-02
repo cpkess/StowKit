@@ -145,6 +145,7 @@ final class LibraryStore {
     var paperlessSummary: String?
     @ObservationIgnored private var exportTask: Task<Void, Never>?
     var isOrganizingInbox = false
+    var showSimilar = false
     var showOrganizeInbox = false
 
     /// An isolated library can run the full processor without opening the user’s cloud or Share destinations.
@@ -379,6 +380,17 @@ final class LibraryStore {
     }
 
     // MARK: Filing rules
+
+    func filingIdeas(includeHistory: Bool) throws -> [FilingIdea] {
+        guard let repository else { throw ArchiveError.missingRecord }
+        return try repository.filingIdeas(includeHistory: includeHistory)
+    }
+
+    func decideIdea(_ idea: FilingIdea, approve: Bool, includeHistory: Bool) throws {
+        guard let repository, canReceiveFiles else { throw ArchiveError.missingRecord }
+        filingRules = try repository.decideIdea(idea, approve: approve, includeHistory: includeHistory)
+        rulesMessage = approve ? "Rule saved. Existing documents haven’t changed." : "Suggestion dismissed."
+    }
 
     func saveRule(_ rule: FilingRule) {
         var rules = filingRules
@@ -633,7 +645,7 @@ final class LibraryStore {
         var edited = document
         edited.modifiedAt = Date()
         do {
-            try repository.update(edited)
+            try repository.update(edited, manualFiling: true)
             syncNow()
             if let index = documents.firstIndex(where: { $0.id == document.id }) { documents[index] = edited }
             if selectedOverride?.id == document.id {
@@ -716,7 +728,7 @@ final class LibraryStore {
             change(&document)
             guard document != before else { continue }
             document.modifiedAt = Date()
-            do { try repository.update(document); changed += 1 } catch { failed += 1 }
+            do { try repository.update(document, manualFiling: true); changed += 1 } catch { failed += 1 }
         }
         if failed > 0 { errorMessage = "\(failed) \(failed == 1 ? "document" : "documents") couldn’t be changed." }
         selectedOverride = nil

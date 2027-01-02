@@ -12,6 +12,18 @@ In the development build, **Settings → Imports → Filing and metadata** adds 
 
 Existing files keep their names until a matching edit or reprocessing. Preview the proposed paths with **Reprocess Library…**. A conflicting filename gets a unique suffix during filing. Protected PDFs with private details keep their current names. Choosing **Keep current filename** stops future automatic renames and leaves earlier renames in place.
 
+### Learn from filing
+
+Open **Settings → Rules → Learn from Filing…** to check for patterns on this Mac. Three different documents with the same sender, document type and single collection choice can suggest a rule. The default check uses changes you make to collections, including bulk edits. Turn on **Include reviewed documents with saved collection choices** for this check to consider older reviewed records with protected collections, including imported choices. Mixed choices can prevent suggestions.
+
+Expand **Review examples** before choosing **Create Rule** or **Dismiss**. An approved rule checks the sender and, when available, document type. It leaves manual edits intact and does not mark a document reviewed. The match count includes documents with matching details, even if a protected field would prevent a change. Existing records stay as they are unless you run rules or refresh suggestions. Disable a rule with its checkbox in Settings. Dismissal hides that sender, type and collection combination on this Mac.
+
+### Review similar documents
+
+Use **File → Find Similar Documents…** to compare saved text outside Trash. **Open Copy** opens a separate copy. **Show** takes you to the record. Both files stay in the archive. No document data goes to an AI service for this check.
+
+The percentage measures overlap in a sample of three-word phrases. **Numbers differ** can indicate a different bill, a revision or a recognition error. Check actual amounts, pages and signatures yourself. The comparison skips short or missing text, samples long documents and caps common phrases and the number of pairs. It can miss duplicates or flag two unrelated copies of the same form.
+
 ## Set up automatic imports
 
 1. Pick one Mac to process scans. In Finder, create a dedicated folder such as **iCloud Drive → StowKit Inbox**. Anyone with access to that folder can see the files it holds.

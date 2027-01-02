@@ -88,6 +88,6 @@ extension ArchiveRepository {
             if result.entities != nil { fields.insert("entities") }
             job.protectedFields = fields.sorted()
         }
-        try update(reviewed)
+        try update(reviewed, manualFiling: collection != nil && !replaceEdits && collection != job?.snapshot.result?.collection)
     }
 }

@@ -25,10 +25,10 @@ Drop a document into iCloud Drive from any device. One designated Mac reads, org
 
 ## Beta 6 delivery checklist
 
-1. **In progress · Processed file names.** Offer original names and date, correspondent and title presets. Preserve extensions, protect sensitive PDFs and move XMP companions with their documents. Use the same logic for intake, edits and library reprocessing.
-2. **In progress · Folder templates.** Keep Collection as the default. Offer nested year and correspondent layouts with preview, safe path components and collision handling. Evaluate custom field ordering after testing the presets.
-3. **Planned · Learn from corrections.** Start with repeated manual corrections. Propose a rule showing the examples and affected documents. Require approval before activation. Support dismissal, disabling and an opt-in review of previously filed records. Never learn from unconfirmed model guesses.
-4. **Planned · Similar documents.** Compare different scans of the same content using text and identifying fields. Explain each match and flag possible revisions or signatures. Keep both by default. Never delete automatically.
+1. **Implemented in development · Processed file names.** Offer original names and date, correspondent and title presets. Preserve extensions, protect sensitive PDFs and move XMP companions with their documents. Use the same logic for intake, edits and library reprocessing.
+2. **Implemented in development · Folder templates.** Keep Collection as the default. Offer nested year and correspondent layouts with preview, safe path components and collision handling. Evaluate custom field ordering after testing the presets.
+3. **Implemented in development · Learn from corrections.** Start with repeated manual corrections. Propose a rule showing the examples and affected documents. Require approval before activation. Support dismissal, disabling and an opt-in review of previously filed records. Never learn from unconfirmed model guesses.
+4. **In progress · Similar documents.** Review matching text and differing numbers. Automated signature comparison and testing on a representative library remain open. Keep both by default. Never delete automatically.
 
 ## Cutover from Paperless-ngx
 

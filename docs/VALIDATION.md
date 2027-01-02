@@ -1,5 +1,9 @@
 # Validation
 
+## StowKit 2.0 Beta 6 development (19)
+
+January 1, 2027 · All 250 hosted tests passed in 161.6 seconds on Apple silicon with an isolated bundle and generated data. New tests cover nested names and XMP moves, late collisions, private PDF names, legacy preferences, exact sender and type rules, explicit approval, history opt-in, dismissal, conflicting choices, Trash and numeric differences between similar records. Inspected separate SwiftUI renders of both review screens with three fictional policies. Large-library performance, real-world duplicate detection accuracy and production distribution remain unverified for this checkpoint.
+
 ## StowKit 2.0 Beta 5 (18)
 
 **January 1, 2027** · Apple silicon, macOS 27.0.1, Xcode 27.3. See [release notes](releases/v2.0.0-beta.5.md).

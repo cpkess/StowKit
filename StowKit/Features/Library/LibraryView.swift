@@ -311,6 +311,7 @@ struct LibraryView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .stowKitHome)) { _ in library.showOverview() }
+        .sheet(isPresented: $library.showSimilar) { SimilarDocumentsView(library: library) }
         .sheet(isPresented: $library.showOrganizeInbox) { OrganizeInboxView(library: library) }
         .alert("paperless-ngx Import Finished", isPresented: Binding(get: { library.paperlessSummary != nil }, set: { if !$0 { library.paperlessSummary = nil } })) {
             Button("OK") { library.paperlessSummary = nil }
@@ -452,5 +453,67 @@ struct DocumentRow: View {
                 thumbnail = nil
                 if let data = try? await thumbnails.thumbnail(for: document), !Task.isCancelled { thumbnail = NSImage(data: data) }
             }
+    }
+}
+
+private struct SimilarDocumentsView: View {
+    let library: LibraryStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var report: SimilarReport?
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Similar documents").font(.title2.bold())
+            Text("Compares samples of saved text on this Mac. Similar wording can indicate a revision or a shared form. Check dates, amounts and signatures. Both originals stay in your archive.")
+                .fixedSize(horizontal: false, vertical: true)
+            if let report {
+                List(report.pairs) { pair in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("\(pair.overlap)% shared phrases").bold()
+                            if pair.differentNumbers {
+                                Label("Numbers differ", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                            }
+                        }
+                        row(pair.first)
+                        row(pair.second)
+                    }.padding(.vertical, 6)
+                }.overlay {
+                    if report.pairs.isEmpty {
+                        ContentUnavailableView("No close matches", systemImage: "doc.on.doc")
+                    }
+                }
+                Text("\(report.pairs.count) pairs · \(report.skipped) skipped for insufficient text")
+                    .foregroundStyle(.secondary)
+                if report.limited { Text("Results limited for frequent phrases or large numbers of matches.").font(.caption) }
+            } else if error.isEmpty {
+                ProgressView("Comparing saved text…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else { Text(error); Spacer() }
+            HStack {
+                Spacer()
+                Button(report == nil && error.isEmpty ? "Cancel" : "Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }.padding(20).frame(width: 660, height: 520)
+        .task {
+            do {
+                guard let service = library.textSearchService else { throw ArchiveError.missingRecord }
+                report = try await service.similarDocuments()
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func row(_ doc: HouseholdDocument) -> some View {
+        HStack {
+            VStack(alignment: .leading) {
+                Text(doc.title).lineLimit(1)
+                Text("\(doc.originalFilename) · \(doc.documentDate.formatted(date: .abbreviated, time: .omitted)) · \(ByteCountFormatter.string(fromByteCount: doc.fileSize, countStyle: .file))")
+                    .lineLimit(1).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Open Copy") { library.openCopy(doc) }.buttonStyle(.bordered)
+            Button("Show") { dismiss(); library.showDocument(doc.id) }.buttonStyle(.bordered)
+        }
     }
 }

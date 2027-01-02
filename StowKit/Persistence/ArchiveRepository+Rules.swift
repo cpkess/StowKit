@@ -26,7 +26,7 @@ extension ArchiveRepository {
             text += page.text + "\n"
             if text.count >= FilingRuleInput.textLimit { break }
         }
-        return FilingRuleInput(title: document.title, sender: document.correspondent, filename: document.originalFilename, text: text)
+        return FilingRuleInput(title: document.title, sender: document.correspondent, filename: document.originalFilename, text: text, documentType: document.documentType)
     }
     /// Called inside suggestion and bulk transactions; saving is the caller's job.
     func applyFilingRules(to document: HouseholdDocument, before: HouseholdDocument, protected: Set<String>) throws -> (HouseholdDocument, [String]) {
@@ -149,5 +149,96 @@ extension ArchiveRepository {
             changed += 1
         }
         return changed
+    }
+}
+
+struct FilingIdea: Identifiable, Equatable {
+    struct Key: Hashable, Codable {
+        let sender: String
+        let type: String
+        let collection: String
+    }
+    let id: Key
+    let sender: String
+    let type: String
+    let examples: [HouseholdDocument]
+    let matches: Int
+
+    var rule: FilingRule {
+        FilingRule(name: "\(sender) → \(id.collection)", field: .sender, algorithm: .exact,
+                   terms: sender, collection: id.collection, markReviewed: false,
+                   requiredType: type.isEmpty ? nil : type)
+    }
+}
+
+extension ArchiveRepository {
+    private static let ignoredIdeasKey = "ignored-filing-ideas-v1"
+    private static let choicePrefix = "manual-filing-v1/"
+
+    // One local marker per document, saved in the same transaction as the edit.
+    // Do not retain a second copy of any sender, title or document text.
+    func noteFilingChoice(_ doc: HouseholdDocument) throws {
+        let key = Self.choicePrefix + doc.id.uuidString
+        let row = try context.fetch(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key == key })).first
+        if doc.collections.count == 1, let collection = doc.collections.first {
+            if let row { row.value = collection }
+            else { context.insert(Checkpoint(key, value: collection)) }
+        } else if let row { context.delete(row) }
+    }
+
+    func filingIdeas(includeHistory: Bool) throws -> [FilingIdea] {
+        let ignored: Set<FilingIdea.Key> = try storedJSON(Self.ignoredIdeasKey) ?? []
+        let rules = try filingRules()
+        let allowed = Set(try collections().map(\.name))
+        let prefix = Self.choicePrefix
+        let markers = try context.fetch(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key.starts(with: prefix) }))
+        var choices = [UUID: String]()
+        for row in markers {
+            if let id = UUID(uuidString: String(row.key.dropFirst(prefix.count))) { choices[id] = row.value }
+        }
+        if includeHistory {
+            for job in try context.fetch(FetchDescriptor<Analysis>()) where job.protectedFields.contains("collections") {
+                if choices[job.documentID] == nil { choices[job.documentID] = "" }
+            }
+        }
+        guard choices.count >= 3 else { return [] }
+        let live = try documents().filter { $0.trashedAt == nil && !$0.correspondent.isEmpty }
+        let groups = Dictionary(grouping: live) { FilingRules.normalized($0.correspondent) }
+        var ideas = [FilingIdea]()
+        for (sender, docs) in groups where sender.count >= 3 && sender.contains(where: \.isLetter) {
+            let examples = docs.filter { doc in
+                guard let choice = choices[doc.id] else { return false }
+                return choice.isEmpty ? !doc.needsReview : doc.collections.contains(choice)
+            }
+            for (type, records) in Dictionary(grouping: examples, by: { FilingRules.normalized($0.documentType) }) {
+                // A sender-only rule would also match every typed record.
+                guard (!type.isEmpty || examples.count == records.count), records.count >= 3, let first = records.min(by: { $0.id.uuidString < $1.id.uuidString }),
+                      let target = first.collections.first, allowed.contains(target),
+                      (type.isEmpty ? examples : records).allSatisfy({ $0.collections == [target] }) else { continue }
+                let key = FilingIdea.Key(sender: sender, type: type, collection: target)
+                guard !ignored.contains(key), !rules.contains(where: {
+                    $0.field == .sender && $0.algorithm == .exact && FilingRules.normalized($0.terms) == sender &&
+                    ($0.requiredType == nil || FilingRules.normalized($0.requiredType ?? "") == type) && !$0.collection.isEmpty
+                }) else { continue }
+                let count = docs.filter { type.isEmpty || FilingRules.normalized($0.documentType) == type }.count
+                ideas.append(FilingIdea(id: key, sender: first.correspondent, type: type.isEmpty ? "" : first.documentType,
+                    examples: records.sorted { $0.id.uuidString < $1.id.uuidString }, matches: count))
+            }
+        }
+        return ideas.sorted { ($0.id.sender, $0.id.type) < ($1.id.sender, $1.id.type) }
+    }
+
+    func decideIdea(_ idea: FilingIdea, approve: Bool, includeHistory: Bool) throws -> [FilingRule] {
+        guard try filingIdeas(includeHistory: includeHistory).contains(idea) else { throw ArchiveError.changedSource }
+        var rules = try filingRules()
+        if approve {
+            rules.append(idea.rule)
+            try saveFilingRules(rules)
+        } else {
+            var ignored: Set<FilingIdea.Key> = try storedJSON(Self.ignoredIdeasKey) ?? []
+            ignored.insert(idea.id)
+            try storeJSON(ignored, Self.ignoredIdeasKey)
+        }
+        return rules
     }
 }

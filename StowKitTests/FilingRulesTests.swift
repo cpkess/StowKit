@@ -31,6 +31,64 @@ import CryptoKit
         return try XCTUnwrap(repository.document(id))
     }
 
+    private func choose(_ index: Int, manual: Bool = true, target: String = "Vehicles") throws -> HouseholdDocument {
+        var doc = try insert("Policy \(index)", text: "Example insurance renewal", unique: "\(index)")
+        doc.correspondent = index == 1 ? "EXAMPLE Mutual" : "Example Mutual"
+        doc.documentType = "Renewal"
+        doc.collections = [target]
+        doc.needsReview = false
+        try repository.update(doc, manualFiling: manual)
+        return doc
+    }
+
+    func testFilingIdeasRequireThreeDistinctChoicesAndApproval() throws {
+        let one = try choose(1)
+        _ = try choose(2)
+        try repository.update(one, manualFiling: true)
+        XCTAssertTrue(try repository.filingIdeas(includeHistory: false).isEmpty)
+        _ = try choose(3)
+        let idea = try XCTUnwrap(repository.filingIdeas(includeHistory: false).first)
+        XCTAssertEqual(idea.examples.count, 3)
+        XCTAssertTrue(try repository.filingRules().isEmpty)
+        let saved = try repository.decideIdea(idea, approve: true, includeHistory: false)
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertFalse(saved[0].markReviewed)
+        XCTAssertTrue(try repository.filingIdeas(includeHistory: true).isEmpty)
+        var next = try insert("Another", text: "Annual renewal")
+        next.correspondent = "example mutual"
+        next.documentType = "Renewal"
+        let result = try repository.applyFilingRules(to: next, before: next, protected: []).0
+        XCTAssertEqual(result.collections, ["Vehicles"])
+        XCTAssertTrue(result.needsReview)
+        XCTAssertTrue(try repository.applyFilingRules(to: next, before: next, protected: ["collections"]).0.collections.isEmpty)
+        next.documentType = "Claim"
+        XCTAssertTrue(try repository.applyFilingRules(to: next, before: next, protected: []).0.collections.isEmpty)
+        next.documentType = "Renewal"
+        next.correspondent += " Bank"
+        XCTAssertTrue(try repository.applyFilingRules(to: next, before: next, protected: []).0.collections.isEmpty)
+    }
+
+    func testHistoryOptInAndDismissalPersist() throws {
+        for i in 1...3 { _ = try choose(i, manual: false) }
+        XCTAssertTrue(try repository.filingIdeas(includeHistory: false).isEmpty)
+        let idea = try XCTUnwrap(repository.filingIdeas(includeHistory: true).first)
+        XCTAssertTrue(try repository.decideIdea(idea, approve: false, includeHistory: true).isEmpty)
+        let reopened = try ArchiveRepository(root: root)
+        XCTAssertTrue(try reopened.filingIdeas(includeHistory: true).isEmpty)
+    }
+
+    func testMixedChoicesAndTrashBlockStaleApproval() throws {
+        for i in 1...3 { _ = try choose(i) }
+        let old = try XCTUnwrap(repository.filingIdeas(includeHistory: false).first)
+        var other = try choose(4, target: "Home")
+        XCTAssertTrue(try repository.filingIdeas(includeHistory: false).isEmpty)
+        XCTAssertThrowsError(try repository.decideIdea(old, approve: true, includeHistory: false))
+        other.trashedAt = Date()
+        try repository.update(other)
+        XCTAssertEqual(try repository.filingIdeas(includeHistory: false).count, 1)
+        XCTAssertTrue(try repository.filingRules().isEmpty)
+    }
+
     // MARK: Matching
 
     func testWordsMatchWholeWordsIgnoringCaseAndAccents() {

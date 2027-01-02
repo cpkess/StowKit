@@ -69,10 +69,14 @@ import SwiftData
         do { try journalDocument(document); try save() }
         catch { context.rollback(); throw error }
     }
-    func update(_ document: HouseholdDocument) throws {
+    func update(_ document: HouseholdDocument, manualFiling: Bool = false) throws {
         let id = document.id
         let descriptor = FetchDescriptor<Record>(predicate: #Predicate { $0.id == id })
         guard let record = try context.fetch(descriptor).first else { throw ArchiveError.missingRecord }
+        if manualFiling, record.document.collections != document.collections {
+            do { try noteFilingChoice(document) }
+            catch { context.rollback(); throw error }
+        }
         try protectManualChanges(from: record.document, to: document)
         record.updateMetadata(from: document)
         if let job = try processingJob(document.id) {

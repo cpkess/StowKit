@@ -104,6 +104,14 @@ PDFKit checks each page for a usable text layer. Sparse, repetitive or damaged t
 
 The inspector exposes progress, extracted page text, Copy All, Retry (resume), and Extract Again (reset derived text). Empty pages are successful results with no recognized text, while locked PDFs and missing/unreadable originals produce actionable errors. Neither OCR nor retry modifies originals or manual metadata. Completed text remains queryable after an extraction error. A document moved to Trash during an in-flight request stays paused even if that request fails; Restore resumes unfinished work.
 
+## Filing suggestions and similar documents
+
+The Mac stores a collection choice keyed by document ID alongside local rules when a user changes collections directly, in bulk or through an explicit Inbox override. Multiple collections or a cleared selection remove that marker. The review sheet reads the current records, excluding Trash. Optional history includes reviewed records with a protected collection, which can include imports. Processing a model response does not create a choice marker.
+
+Three consistent choices for a normalized sender and type qualify for a proposed exact rule. A missing type permits a sender-only rule only when all eligible examples are untyped. Approval rechecks the proposal against current records. Dismissal stores the sender, type and target on this Mac. The normal filing pipeline applies approved rules and preserves manual edits.
+
+Similar-document review reads saved excerpts on the text search actor. It skips records with fewer than 16 words or 12 distinct three-word phrases. It compares up to 96 sampled phrases per record, scoring shared phrases against the larger sample and showing pairs at 76% or higher. These fingerprints are temporary comparison aids. The original content hash remains authoritative for exact duplicates. The review compares up to 128 numeric tokens, limits common phrase postings to 128 records and returns up to 200 pairs. Results never initiate a merge, deletion or change to a processed file.
+
 ## Document understanding
 
 `DocumentIntelligenceProvider` consumes a Sendable document snapshot, bounded text, allowed collection names, and an excerpt flag. It returns a Codable `DocumentUnderstanding` containing title, document type, collection, correspondent, tags, summary, evidence, confidence, provider, and a status note. The rest of the archive does not depend directly on Foundation Models.

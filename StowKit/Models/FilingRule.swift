@@ -17,11 +17,12 @@ struct FilingRule: Codable, Identifiable, Equatable, Sendable {
         }
     }
     enum Algorithm: String, Codable, CaseIterable, Sendable {
-        case anyWord, allWords, phrase, pattern
+        case anyWord, allWords, phrase, pattern, exact
         var label: String {
             switch self {
             case .anyWord: "contains any of the words"
             case .allWords: "contains all of the words"
+            case .exact: "is exactly"
             case .phrase: "contains the phrase"
             case .pattern: "matches the regular expression"
             }
@@ -37,6 +38,7 @@ struct FilingRule: Codable, Identifiable, Equatable, Sendable {
     var tags = ""
     var sender = ""
     var markReviewed = true
+    var requiredType: String?
 
     var hasAction: Bool { !collection.isEmpty || !tagList.isEmpty || !sender.isEmpty || markReviewed }
     var tagList: [String] { FilingRules.split(tags) }
@@ -50,11 +52,13 @@ struct FilingRuleInput: Sendable {
     var sender: String
     var filename: String
     var text: String
+    var documentType = ""
 }
 
 enum FilingRules {
     static func matches(_ rule: FilingRule, _ input: FilingRuleInput) -> Bool {
         guard rule.enabled else { return false }
+        if let type = rule.requiredType, !type.isEmpty, normalized(input.documentType) != normalized(type) { return false }
         let terms = rule.terms.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !terms.isEmpty else { return false }
         let haystacks: [String] = switch rule.field {
@@ -71,6 +75,8 @@ enum FilingRules {
             let wanted = words(terms)
             guard !wanted.isEmpty else { return false }
             return rule.algorithm == .anyWord ? wanted.contains(where: present.contains) : wanted.allSatisfy(present.contains)
+        case .exact:
+            return haystacks.contains { normalized($0) == normalized(terms) }
         case .phrase:
             return normalized(text).contains(normalized(terms))
         case .pattern:
@@ -105,7 +111,7 @@ enum FilingRules {
     static func split(_ list: String) -> [String] {
         list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
-    private static func normalized(_ text: String) -> String {
+    static func normalized(_ text: String) -> String {
         TextNormalization.searchKey(text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
     private static func words(_ text: String) -> [String] {

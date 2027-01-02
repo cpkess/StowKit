@@ -117,6 +117,24 @@ import FoundationModels
         XCTAssertEqual(result.collection, "Insurance")
         XCTAssertTrue(result.note.contains("configured model"))
     }
+    func testSimilarScansFlagChangedNumbersAndExcludeTrash() async throws {
+        let text = "Example Mutual Insurance annual vehicle renewal issued to Taylor Morgan for the family car. Please retain this statement with your policy and check your address before sending the payment of $500."
+        let first = try seed(text)
+        let second = try seed(text.replacingOccurrences(of: "$500", with: "$650"))
+        var removed = try seed(text)
+        removed.trashedAt = Date()
+        try repository.update(removed)
+        _ = try seed("Short page")
+        _ = try seed("The kitchen appliance warranty covers replacement parts for defective products purchased from our authorized retailer in the past twelve months with a valid receipt.")
+        let report = try await reader.similarDocuments()
+        XCTAssertEqual(report.skipped, 1)
+        XCTAssertEqual(report.pairs.count, 1)
+        let pair = try XCTUnwrap(report.pairs.first)
+        XCTAssertEqual(Set([pair.first.id, pair.second.id]), [first.id, second.id])
+        XCTAssertTrue(pair.differentNumbers)
+        XCTAssertTrue(try XCTUnwrap(repository.document(first.id)).trashedAt == nil)
+    }
+
     private func seed(_ text: String = "Insurance policy. Policy number ABC123. Coverage period 2026.") throws -> HouseholdDocument {
         let id = UUID(), date = Date()
         let document = HouseholdDocument(id: id, archiveID: repository.archiveID, title: "scan", originalFilename: "scan.pdf", documentDate: date, importedAt: date, modifiedAt: date, contentType: "com.adobe.pdf", contentHash: id.uuidString, fileSize: 100, relativePath: "synthetic")

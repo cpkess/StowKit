@@ -60,6 +60,8 @@ struct StowKitApp: App {
                 }.disabled(!library.canReceiveFiles || library.selectedIDs.isEmpty || library.readerSettings?.allowsImages != true)
                 Button("Suggest with Configured Model") { library.useModelForSelection() }
                     .disabled(!library.canReceiveFiles || library.selectedIDs.isEmpty || library.readerSettings?.config.enabled != true)
+                Button("Find Similar Documents…") { library.showSimilar = true }
+                    .disabled(!library.isReady || library.textSearchService == nil)
                 Button("Organize Inbox…") { library.showInbox(); library.showOrganizeInbox = true }
                     .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(!library.canReceiveFiles || library.inboxCount == 0)
                 Button("Import from paperless-ngx…") { library.importPaperless() }
