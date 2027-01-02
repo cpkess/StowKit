@@ -12,6 +12,8 @@ In the isolated RC 1 window, Command-comma opened Settings. Typing “backup” 
 
 Apple accepted the universal Gamergrams app (`3ada951e-3df3-46ea-b8fd-d8e537f25e7a`) and DMG (`a86bbc01-50c8-4c5f-9250-7aa3a4f2e371`). Both stapled tickets validated. Gatekeeper accepted the mounted app. Its executable and Share extension matched the export. Sparkle verified the disk image and update feed signatures. DMG SHA-256 `0ad08611b13930a5473074269f2e1a8f831dca7c3e2dbcca1e54d7fd522d427d`.
 
+The public [RC 1 prerelease](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-rc.1) matched the local DMG, checksum and feed. Beta 9 (22) found RC 1 through Check for Updates, downloaded and installed it, then relaunched as build 23. Recent and Trash counts matched and iCloud reported up to date. Automatic checks were on. A second check from General reported the newest version. Gatekeeper accepted the installed app and the app and Share executables matched the export. Stable remained v1.6.1.
+
 ## StowKit 2.0 Beta 9 distribution (22)
 
 The full Apple silicon run passed 271 hosted tests in 137.6 seconds. A separate 14-test export and recovery run included one additional scheduler test. Two scheduler instances using the same isolated preferences and folder produced exactly one overdue backup. The backup and restore screens were rendered with fictional data.
