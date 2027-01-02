@@ -8,6 +8,10 @@ A temporary signed utility used SQLite read-only backup connections to copy the 
 
 Gamergrams signed the universal app and Share extension. Apple accepted the app (`6d8afb7b-9fb5-4b06-8da3-084786cd1768`) and disk image (`6d046ea1-61da-488a-a3db-cf5a2e3d1163`). Both tickets and Gatekeeper checks passed. The mounted binaries matched the signed export. The update key and beta channel matched installed build 20. SHA-256 for the stapled DMG is `c41f3ab965c70fc4a72ae30a783ac757a03ac4fc1b7afb419d270ca17029b355`.
 
+The public [Beta 8 prerelease](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-beta.8) assets matched the local DMG, checksum and signed appcast. Verified the advertised size, checksum, signatures and Gatekeeper assessment after download. Activated the signed beta feed and checked its exact public URL. The stable release stayed at 1.6.1.
+
+The installed Beta 7 (20) discovered Beta 8 through **Check for Updates…**. Sparkle downloaded, extracted, installed and relaunched the app. The library count matched, iCloud reported up to date, and a second update check confirmed the newest version. The installed build 21 app and Share extension binaries matched the signed export and passed code-signing checks. This was a user-initiated update on Apple silicon. Scheduled installation and Intel execution were not exercised.
+
 ## StowKit 2.0 Beta 8 development (21)
 
 ### Custom fields and sentence search
