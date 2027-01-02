@@ -14,7 +14,7 @@ struct ReprocessLibraryView: View {
             Toggle("Keep processed files in sync with edits", isOn: Binding(
                 get: { refiling.automatic }, set: { refiling.setAutomatic($0) }))
                 .disabled(!allowed || refiling.blocked)
-            Text("Moves matching files when their collection changes and updates saved metadata. Pausing imports also pauses automatic updates. Files stay in Finder if you use Trash.")
+            Text("Updates matching files and metadata using your current folder and filename settings. Pausing imports also pauses automatic updates. Files stay in Finder if you use Trash.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Reprocess Library…") {
@@ -109,7 +109,7 @@ struct ReprocessLibraryView: View {
                         let move = dest.standardizedFileURL != match.url.standardizedFileURL
                         VStack(alignment: .leading, spacing: 2) {
                             Text(match.url.lastPathComponent).lineLimit(1)
-                            Text(move ? "\(match.url.deletingLastPathComponent().lastPathComponent) → \(dest.deletingLastPathComponent().lastPathComponent)" : "Already in place")
+                            Text(move ? "→ " + String(dest.path.dropFirst(plan.folders.output.path.count + 1)) : "Already in place")
                                 .foregroundStyle(.secondary).font(.caption)
                         }.help("\(match.url.path)\n→ \(dest.path)")
                     }
@@ -127,7 +127,7 @@ struct ReprocessLibraryView: View {
         }
         Toggle("Also reread every document and refresh suggestions", isOn: $reread)
         Text(reread ? "Reading runs in the background and rebuilds searchable text. Manual edits are protected. Keep sync on to apply later suggestions." :
-                "Uses saved details and current grouping. No text recognition or new suggestions.")
+                "Uses saved details. Name conflicts get a unique suffix. No new text recognition.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Text("Matching files move with their sidecars. Name conflicts get a suffix. Anyone with destination access can see filed documents and saved details.")
             .font(.caption).fixedSize(horizontal: false, vertical: true)

@@ -29,10 +29,10 @@ struct ProcessedFiles: Sendable, Equatable {
         var count: Int { matches.values.reduce(0) { $0 + $1.count } }
         func destination(_ match: Match, for document: HouseholdDocument) -> URL {
             var parent = folders.output
-            if let group = folders.options.folder(for: document, protected: match.protected) {
+            for group in folders.options.directories(for: document, protected: match.protected) {
                 parent.appendPathComponent(group, isDirectory: true)
             }
-            return parent.appendingPathComponent(match.url.lastPathComponent)
+            return parent.appendingPathComponent(folders.options.filename(for: document, source: match.url, protected: match.protected))
         }
     }
 

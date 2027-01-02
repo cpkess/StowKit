@@ -239,9 +239,15 @@ private struct ProcessedFolderPicker: View {
 private struct FilingPreferences: View {
     @Binding var options: FilingOptions
     var body: some View {
-        Picker("Group files by", selection: $options.byCollection) {
-            Text("Collection").tag(true)
-            Text("None").tag(false)
+        Picker("Group files by", selection: $options.grouping) {
+            ForEach(FilingOptions.Layout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        Picker("Processed filename", selection: $options.filenameStyle) {
+            ForEach(FilingOptions.Naming.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        if options.filenameStyle != .keep || options.grouping == .senderYear {
+            Text("Names are visible to anyone with folder access. Reprocess Library previews existing files. Later edits can rename files when automatic updates are on.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         Picker("Metadata storage", selection: $options.storage) {
             ForEach(FilingOptions.Storage.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }

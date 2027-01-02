@@ -69,6 +69,82 @@ import UniformTypeIdentifiers
         await folder.scan()
         return folder
     }
+    func testNestedNamingAndSidecarFollowEdits() async throws {
+        let service = try await importer()
+        let file = try pdf()
+        var doc = try await prepared(file, service)
+        doc.documentDate = try XCTUnwrap(DocumentFacts.date("2026-05-04"))
+        doc.title = "Policy.pdf"
+        try service.repository.update(doc)
+        let original = try Data(contentsOf: file)
+        let options = FilingOptions(storage: .sidecar, layout: .collectionYear, naming: .full)
+        let watcher = try await scan(service, options)
+        let old = output.appendingPathComponent("Legal/2026/2026-05-04 - A & B - Policy.pdf")
+        XCTAssertEqual(try Data(contentsOf: old), original)
+        doc.title = "Renewal"
+        doc.collections = ["Vehicles"]
+        try service.repository.update(doc)
+        let refiling = try XCTUnwrap(watcher.refiling)
+        await refiling.waitUntilIdle()
+        let new = output.appendingPathComponent("Vehicles/2026/2026-05-04 - A & B - Renewal.pdf")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.appendingPathExtension("xmp").path))
+        XCTAssertEqual(try Data(contentsOf: new), original)
+        XCTAssertEqual(try PortableMetadata.readSidecar(new.appendingPathExtension("xmp")).1.fields["Title"], "Renewal")
+    }
+
+    func testSmartNameCollisionAndPreviewStayStable() async throws {
+        let service = try await importer()
+        let file = try pdf()
+        var doc = try await prepared(file, service)
+        doc.title = "Renewal"
+        try service.repository.update(doc)
+        let watcher = try await scan(service, .init(storage: .sidecar))
+        let refiling = try XCTUnwrap(watcher.refiling)
+        watcher.configure(.init(storage: .sidecar, layout: .senderYear, naming: .title))
+        refiling.preview()
+        await refiling.waitUntilIdle()
+        let plan = try XCTUnwrap(refiling.plan)
+        let match = try XCTUnwrap(plan.matches[doc.id]?.first)
+        let target = plan.destination(match, for: doc)
+        XCTAssertEqual(target.lastPathComponent, "Renewal.pdf")
+        XCTAssertTrue(target.path.contains("/A & B/"))
+        let directory = target.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let unrelated = Data("Other file".utf8)
+        try unrelated.write(to: target)
+        refiling.apply(create: false, reread: false)
+        await refiling.waitUntilIdle()
+        XCTAssertEqual(try Data(contentsOf: target), unrelated)
+        let contents = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        let copy = try XCTUnwrap(contents.first { $0.pathExtension == "pdf" && $0 != target })
+        XCTAssertTrue(copy.lastPathComponent.hasPrefix("Renewal "))
+        XCTAssertEqual(try MetadataRecovery.digest(copy), doc.contentHash)
+        XCTAssertEqual(try PortableMetadata.readSidecar(copy.appendingPathExtension("xmp")).1.id, doc.id)
+        XCTAssertEqual(watcher.filing.filename(for: doc, source: copy, protected: false), copy.lastPathComponent)
+    }
+
+    func testLegacyNamingAndProtectedPrivacy() async throws {
+        let legacy = Data(#"{"storage":"Database only","byCollection":false,"includeSummary":false,"includeProtected":false}"#.utf8)
+        var options = try JSONDecoder().decode(FilingOptions.self, from: legacy)
+        XCTAssertEqual(options.grouping, .none)
+        XCTAssertEqual(options.filenameStyle, .keep)
+        let service = try await importer()
+        let file = try pdf()
+        var doc = try await prepared(file, service)
+        options.grouping = .senderYear
+        options.filenameStyle = .full
+        XCTAssertEqual(options.directories(for: doc, protected: true), ["Protected"])
+        XCTAssertEqual(options.filename(for: doc, source: file, protected: true), "Contract.pdf")
+        doc.correspondent = "../../Bad/name"
+        doc.title = String(repeating: "🏡", count: 300)
+        let name = options.filename(for: doc, source: file, protected: false)
+        XCTAssertFalse(name.contains("/"))
+        XCTAssertTrue(name.hasSuffix(".pdf"))
+        XCTAssertLessThan(name.utf8.count, 220)
+        XCTAssertEqual(options.directories(for: doc, protected: false).first, "Bad name")
+    }
+
     func testPacketNamespaceRoundTripAndRejectUntrustedInput() async throws {
         let service = try await importer()
         let doc = try await prepared(pdf(), service)

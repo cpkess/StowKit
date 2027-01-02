@@ -1,0 +1,40 @@
+# StowKit release plan
+
+Baseline · 2.0 Beta 5 (18)
+
+In development · 2.0 Beta 6
+
+Scope · A private household archive on a Mac, with iCloud Drive for intake and optional CloudKit sync. Release order reflects priorities. Dates depend on verification.
+
+## Product goals
+
+Drop a document into iCloud Drive from any device. One designated Mac reads, organizes and indexes it. Review uncertain decisions, correct mistakes once and find the original years later. Keep setup short and make every optional service easy to turn off.
+
+## Milestones and acceptance criteria
+
+| Release | Planned work | Ready when |
+| --- | --- | --- |
+| **2.0 Beta 6** | Smart filenames, folder templates, learning from corrections and similar-document review | The four checks below pass on a representative test library. |
+| **2.0 Beta 7** | Email intake starting with a dedicated mailbox, scanner improvements, splitting, merging, page rotation and blank-page removal | Mail retries never double-import an attachment. Users can inspect split boundaries and recover originals. |
+| **2.0 Beta 8** | Structured filters, custom fields, semantic search, profiles for people, vehicles, accounts and properties | A saved query finds the expected documents by amount, date, field and relationship. Search remains useful with models off. |
+| **2.0 Beta 9** | Scheduled backup, guided restore, library health, processing history, undo and storage consolidation study | Restore on a clean Mac and reconcile checksums, metadata, rules, saved views and manual edits. Demonstrate recovery after interruptions. Keep independent originals until consolidation is proven safe. |
+| **2.0 Release Candidate** | Simplify onboarding and settings, improve performance and accessibility, verify migration | Complete the cutover checks below and test the signed installer on a clean Mac and as an upgrade. |
+| **2.1** | Spotlight, Shortcuts, Finder actions, Reminders and processing host reliability | Opt-in integrations respect privacy settings. Queued work resumes after restart, sleep and network loss. |
+| **2.2** | Native iPhone and iPad companion | Scan, search, review, share and access selected originals offline. Test private and household permissions on separate devices and accounts. |
+| **2.3** | Ask Your Library, version comparisons and financial reporting | Answers cite documents and pages. Calculations use verified amounts and disclose missing evidence. |
+
+## Beta 6 delivery checklist
+
+1. **In progress · Processed file names.** Offer original names and date, correspondent and title presets. Preserve extensions, protect sensitive PDFs and move XMP companions with their documents. Use the same logic for intake, edits and library reprocessing.
+2. **In progress · Folder templates.** Keep Collection as the default. Offer nested year and correspondent layouts with preview, safe path components and collision handling. Evaluate custom field ordering after testing the presets.
+3. **Planned · Learn from corrections.** Start with repeated manual corrections. Propose a rule showing the examples and affected documents. Require approval before activation. Support dismissal, disabling and an opt-in review of previously filed records. Never learn from unconfirmed model guesses.
+4. **Planned · Similar documents.** Compare different scans of the same content using text and identifying fields. Explain each match and flag possible revisions or signatures. Keep both by default. Never delete automatically.
+
+## Cutover from Paperless-ngx
+
+- Test a representative export in a separate archive. Report unsupported fields and files before import. Compare counts, original hashes, dates, tags, notes, links and saved text afterward. Keep the source export.
+- Exercise online-only iCloud files, offline edits, interrupted moves, conflicting copies, repeated processing and a missing model server. Verify what happens when a second Mac connects.
+- Run an independent backup and restore drill before retiring the previous system. Treat sync and backup separately.
+- Check keyboard navigation, VoiceOver, setup from scratch, batch performance and a large library. Record tested systems, outstanding issues and test evidence in [Validation](VALIDATION.md).
+
+A web administration console, enterprise permissions and a general public API are outside the current household roadmap. Revisit if a concrete workflow requires them.

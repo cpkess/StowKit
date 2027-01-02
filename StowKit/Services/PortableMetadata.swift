@@ -13,8 +13,73 @@ struct FilingOptions: Codable, Equatable, Sendable {
     var includeSummary = false
     var includeProtected = false
 
+    enum Layout: String, CaseIterable, Codable {
+        case collection = "Collection", none = "None", year = "Year"
+        case collectionYear = "Collection → Year", senderYear = "Correspondent → Year"
+    }
+    enum Naming: String, CaseIterable, Codable {
+        case keep = "Keep current filename", title = "Title"
+        case dated = "Date – Title", full = "Date – Correspondent – Title"
+    }
+    // Absent on older installations. Preserve the saved grouping and original names.
+    var layout: Layout?
+    var naming: Naming?
+    var grouping: Layout {
+        get { layout ?? (byCollection ? .collection : .none) }
+        set { layout = newValue; byCollection = newValue != .none }
+    }
+    var filenameStyle: Naming {
+        get { naming ?? .keep }
+        set { naming = newValue }
+    }
+
+    private func hiddenDetails(_ protected: Bool) -> Bool {
+        protected && (!includeProtected || storage == .database)
+    }
+
+    func directories(for doc: HouseholdDocument, protected: Bool) -> [String] {
+        guard grouping != .none else { return [] }
+        if hiddenDetails(protected) { return ["Protected"] }
+        let year = String(DocumentFacts.dayString(doc.documentDate).prefix(4))
+        let collection = folder(for: doc, protected: protected) ?? "Unfiled"
+        switch grouping {
+        case .none: return []
+        case .collection: return [collection]
+        case .year: return [year]
+        case .collectionYear: return [collection, year]
+        case .senderYear:
+            let sender = doc.correspondent.trimmingCharacters(in: .whitespacesAndNewlines)
+            return [sender.isEmpty ? "Unknown sender" : Self.component(sender), year]
+        }
+    }
+
+    private static func component(_ raw: String) -> String {
+        var clean = ArchiveExporter.safe(String(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }))
+        while clean.utf8.count > 210 { clean.removeLast() }
+        return clean.isEmpty ? "Untitled" : clean
+    }
+
+    func filename(for doc: HouseholdDocument, source: URL, protected: Bool) -> String {
+        guard filenameStyle != .keep, !hiddenDetails(protected) else { return source.lastPathComponent }
+        let ext = source.pathExtension
+        var title = doc.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ext.isEmpty && title.lowercased().hasSuffix("." + ext.lowercased()) { title.removeLast(ext.count + 1) }
+        if title.isEmpty { title = (doc.originalFilename as NSString).deletingPathExtension }
+        var parts = [String]()
+        if filenameStyle != .title { parts.append(DocumentFacts.dayString(doc.documentDate)) }
+        let sender = doc.correspondent.trimmingCharacters(in: .whitespacesAndNewlines)
+        if filenameStyle == .full && !sender.isEmpty { parts.append(sender) }
+        parts.append(title)
+        let stem = Self.component(parts.joined(separator: " - "))
+        // Keep an existing collision suffix stable on later metadata refreshes.
+        let current = source.deletingPathExtension().lastPathComponent
+        if current.hasPrefix(stem + " "), current.count == stem.count + 9,
+           current.suffix(8).allSatisfy(\.isHexDigit) { return source.lastPathComponent }
+        return ext.isEmpty ? stem : stem + "." + ext
+    }
+
     func folder(for document: HouseholdDocument, protected: Bool) -> String? {
-        guard byCollection else { return nil }
+        guard grouping != .none else { return nil }
         if protected && (!includeProtected || storage == .database) { return "Protected" }
         guard let first = document.collections.sorted(by: { $0.localizedStandardCompare($1) == .orderedAscending }).first else { return "Unfiled" }
         var safe = ArchiveExporter.safe(first)

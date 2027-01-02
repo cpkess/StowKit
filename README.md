@@ -1,8 +1,16 @@
 # StowKit
 
+[Release plan and Beta 6 progress](docs/ROADMAP.md)
+
 StowKit is a native macOS archive for household documents. Save a scan to iCloud Drive from your phone, let one Mac read and file it, then find it by searching for words on the page. You can also use a local folder or import files directly. No separate server is required.
 
 **This guide describes [StowKit 2.0 Beta 5](docs/releases/v2.0.0-beta.5.md).** The [published v1.6.1 DMG](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) has a different setup flow and moves successfully imported scan-folder files to Trash. Beta 5 adds extra recognition passes for weak scans and lets you choose a model server for difficult documents. Back up your archive before trying the beta.
+
+## Beta 6 development preview
+
+In the development build, **Settings → Imports → Filing and metadata** adds **Year**, **Collection → Year** and **Correspondent → Year**. **Processed filename** can keep the current name (default), use the document title, or add the document date and optionally the correspondent. For example, a processed scan could become `Vehicles/2026/2026-05-04 - Example Insurance - Renewal.pdf`. Names are visible to anyone sharing that folder.
+
+Existing files keep their names until a matching edit or reprocessing. Preview the proposed paths with **Reprocess Library…**. A conflicting filename gets a unique suffix during filing. Protected PDFs with private details keep their current names. Choosing **Keep current filename** stops future automatic renames and leaves earlier renames in place.
 
 ## Set up automatic imports
 

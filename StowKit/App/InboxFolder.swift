@@ -248,7 +248,7 @@ import Observation
                 guard allowed() else { return }
                 guard !needsProcessedReconnect else { throw InboxFiles.DestinationError.unavailable }
                 var final = result.document
-                let needsDetails = waitForAnalysis && (filing.byCollection || filing.storage != .database)
+                let needsDetails = waitForAnalysis && (filing.grouping != .none || filing.filenameStyle != .keep || filing.storage != .database)
                 let minimal = needsDetails && !filing.includeProtected ? await InboxFiles.protectedPDF(file) : false
                 if needsDetails && !minimal {
                     status = "Reading \(name) before filing…"

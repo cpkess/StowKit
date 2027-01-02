@@ -155,14 +155,14 @@ enum InboxFiles {
             try validateDestination(processed, scan: scan, archive: archive)
             let protected = PortableMetadata.isProtected(file)
             var directory = processed
-            if let subfolder = options.folder(for: document, protected: protected) {
-                directory = processed.appendingPathComponent(subfolder, isDirectory: true)
+            for subfolder in options.directories(for: document, protected: protected) {
+                directory = directory.appendingPathComponent(subfolder, isDirectory: true)
                 if !fm.fileExists(atPath: directory.path) {
                     try fm.createDirectory(at: directory, withIntermediateDirectories: false)
                 }
                 try validateDestination(directory, scan: scan, archive: archive)
             }
-            var destination = directory.appendingPathComponent(file.lastPathComponent)
+            var destination = directory.appendingPathComponent(options.filename(for: document, source: file, protected: protected))
             func occupied(_ url: URL) -> Bool {
                 [url, url.appendingPathExtension("xmp")].contains {
                     fm.fileExists(atPath: $0.path) || (try? fm.destinationOfSymbolicLink(atPath: $0.path)) != nil
@@ -171,7 +171,7 @@ enum InboxFiles {
             let inPlace = scanRoot != nil && destination.standardizedFileURL == file.standardizedFileURL
             if !inPlace && occupied(destination) {
                 let suffix = UUID().uuidString.prefix(8)
-                destination = directory.appendingPathComponent("\(file.deletingPathExtension().lastPathComponent) \(suffix)").appendingPathExtension(file.pathExtension)
+                destination = directory.appendingPathComponent("\(destination.deletingPathExtension().lastPathComponent) \(suffix)").appendingPathExtension(file.pathExtension)
             }
             let side = file.appendingPathExtension("xmp")
             var paired: Data?
