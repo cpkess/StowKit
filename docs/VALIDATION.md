@@ -1,12 +1,14 @@
 # Validation
 
-## StowKit 2.0 RC 2 development (24)
+## StowKit 2.0 RC 2 distribution (24)
 
 The isolated Apple silicon suite passed 278 tests. After adjusting speech timing, 11 focused settings and home tests passed. Tests cover spoken category selection, search previews, cancellation and empty results.
 
 In RC 1, Return and Escape could leave focus on the window. In RC 2, Return selected Backup & Restore and an immediate Up selected iCloud. Escape from an OCR preview restored iCloud and Down selected Backup & Restore. The selection stayed on the row during the repeat command. With VoiceOver on, View exposed Repeat Settings Category. Shift-Command-L spoke “Backup and Restore” in full. The command disappeared when VoiceOver was turned off.
 
 The remote session also interrupted speech in Apple’s System Settings with window-sharing announcements. Some RC 2 speech was still interrupted. Verify at the Mac without remote window sharing before marking uninterrupted speech as passed.
+
+Apple accepted the universal Gamergrams app (`7f5a0b30-d6ae-436a-9ab3-8ee035982d12`) and DMG (`db0b9df5-3944-489b-a34d-1c4ff69f6669`). Both stapled tickets validated. Gatekeeper accepted the mounted app. The app and Share extension executables matched the export. Sparkle verified both signatures. DMG SHA-256 `ae4b30c4a9abb29feb767d1da05e1aea0857bffcf87e1dd13b2705e2400b797e`.
 
 ## StowKit 2.0 RC 1 distribution (23)
 

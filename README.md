@@ -1,10 +1,14 @@
 # StowKit
 
-[Release plan](docs/ROADMAP.md) · [RC 1 release notes](docs/releases/v2.0.0-rc.1.md) · [Beta 9 release notes](docs/releases/v2.0.0-beta.9.md)
+[Release plan](docs/ROADMAP.md) · [RC 2 release notes](docs/releases/v2.0.0-rc.2.md) · [RC 1 release notes](docs/releases/v2.0.0-rc.1.md) · [Beta 9 release notes](docs/releases/v2.0.0-beta.9.md)
 
 StowKit is a native macOS archive for household documents. Save a scan to iCloud Drive from your phone, let one Mac read and file it, then find it by searching for words on the page. You can also use a local folder or import files directly. No separate server is required.
 
-**This guide describes StowKit 2.0 Release Candidate 1.** Beta 9 and earlier use the previous settings tabs. The [published v1.6.1 DMG](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) has a different setup flow and moves successfully imported scan-folder files to Trash. Beta 8 adds advanced filters, household profiles, custom fields and optional on-device search suggestions. Back up your archive before trying the release candidate.
+**This guide describes StowKit 2.0 Release Candidate 2.** Beta 9 and earlier use the previous settings tabs. The [published v1.6.1 DMG](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) has a different setup flow and moves successfully imported scan-folder files to Trash. Beta 8 adds advanced filters, household profiles, custom fields and optional on-device search suggestions. Back up your archive before trying the release candidate.
+
+## Navigate Settings
+
+Press **⌘,** to open Settings and **⌘F** to search. Return selects the matching category. Escape cancels the search. Both return focus to the sidebar so you can use the arrow keys immediately. With VoiceOver on, **⇧⌘L** repeats the current category without moving focus.
 
 ## Processed filenames and folders
 
@@ -150,7 +154,7 @@ See the [product review](docs/PRODUCT_REVIEW.md), [validation and benchmark resu
 
 ## Releases
 
-[Download 2.0 RC 1](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-rc.1) or use **Check for Updates…** in Beta 9. Back up before upgrading. The stable update feed stays on the latest stable release.
+[Download 2.0 RC 2](https://github.com/cpkess/StowKit/releases/tag/v2.0.0-rc.2) or use **Check for Updates…** in RC 1. Back up before upgrading. The stable update feed stays on the latest stable release.
 
 [v1.6.1](https://github.com/cpkess/StowKit/releases/tag/v1.6.1) is a Gamergrams Developer ID signed, Apple-notarized DMG for macOS 14 or later on Apple Silicon and Intel. It uses Production CloudKit, includes the sharing extension and updates from GitHub releases. It was tested on one Mac. Several 1.5 features still need real-archive checks. Macs on 1.4 or earlier can stall on 1.5 document fields until updated. Read the [1.6.1 release notes](docs/releases/v1.6.1.md) for limitations.
 
