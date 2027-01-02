@@ -253,16 +253,20 @@ extension ArchiveRepository {
         let key = LocalFields.key(id)
         for row in try context.fetch(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key == key })) { context.delete(row) }
     }
+    func replaceFields(_ fields: [String: String], for id: UUID) throws {
+        if fields.isEmpty { try removeFields(id) }
+        else { try writeJSON(fields, LocalFields.key(id)) }
+        markSearchChanged(id)
+    }
     func saveCustomFields(_ fields: [String: String], for id: UUID) throws {
         guard let doc = try document(id), doc.trashedAt == nil else { throw ArchiveError.missingRecord }
-        guard Set(fields.keys.map(LocalFields.normalized)).count == fields.count,
-              fields.allSatisfy({ !LocalFields.normalized($0.key).isEmpty && !LocalFields.normalized($0.value).isEmpty }) else {
-            throw NSError(domain: "StowKit.Fields", code: 1, userInfo: [NSLocalizedDescriptionKey: "Give each field a unique name and a value."])
+        guard fields.count <= 64, Set(fields.keys.map(LocalFields.normalized)).count == fields.count,
+              fields.allSatisfy({ LocalFields.valid($0.key, $0.value) }) else {
+            throw NSError(domain: "StowKit.Fields", code: 1, userInfo: [NSLocalizedDescriptionKey: "Use up to 64 unique fields, with names up to 128 bytes and values up to 4096 bytes."])
         }
         do {
-            if fields.isEmpty { try removeFields(id) }
-            else { try writeJSON(fields, LocalFields.key(id)) }
-            markSearchChanged(id)
+            try replaceFields(fields, for: id)
+            try journalDocument(doc, custom: fields)
             try save()
         } catch { context.rollback(); throw error }
     }

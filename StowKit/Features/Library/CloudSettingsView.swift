@@ -39,7 +39,7 @@ struct CloudSettingsView: View {
                 ForEach(library.cloudConflicts) { stored in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(library.cloudConflictTitle(stored.recordKey)).font(.headline)
-                        Text(stored.conflict.field.capitalized).font(.subheadline)
+                        Text(stored.conflict.field.replacingOccurrences(of: LocalFields.cloudPrefix, with: "Custom field · ").capitalized).font(.subheadline)
                         Text("On this Mac: \(display(stored.conflict.local.value))").textSelection(.enabled)
                         Text("From iCloud: \(display(stored.conflict.server.value))").textSelection(.enabled)
                         HStack {

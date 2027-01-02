@@ -52,6 +52,7 @@ struct LibraryFilter: Codable, Equatable, Hashable, Sendable {
     var fieldName: String?
     var fieldValue: String?
     var relatedTerms: Bool?
+    var semantic: Bool?
 
     var isEmpty: Bool { self == LibraryFilter() }
     /// Human-readable parts, each with a way to remove it, for the filter bar.
@@ -66,6 +67,7 @@ struct LibraryFilter: Codable, Equatable, Hashable, Sendable {
         if let minimumCents { result.append(("≥ " + SearchAmount.label(minimumCents), { $0.minimumCents = nil })) }
         if let maximumCents { result.append(("≤ " + SearchAmount.label(maximumCents), { $0.maximumCents = nil })) }
         if let fieldName { result.append((fieldName + (fieldValue.map { " = " + $0 } ?? ""), { $0.fieldName = nil; $0.fieldValue = nil })) }
+        if semantic == true { result.append(("Similar meanings", { $0.semantic = nil })) }
         if relatedTerms == true { result.append(("Related words", { $0.relatedTerms = nil })) }
         if noCollection { result.append(("Not in a collection", { $0.noCollection = false })) }
         return result
@@ -147,6 +149,24 @@ enum SearchAmount {
 
 struct LocalFields {
     static let prefix = "custom-fields-v1/"
+    static let cloudPrefix = "custom:"
+    static func valid(_ name: String, _ value: String) -> Bool {
+        !normalized(name).isEmpty && !normalized(value).isEmpty &&
+        name.rangeOfCharacter(from: .controlCharacters) == nil &&
+        name.utf8.count <= 128 && value.utf8.count <= 4096 && !value.contains("\0")
+    }
+
+    // Keep the user's spelling in the payload. Empty text means explicit removal.
+    static func decode(_ key: String, _ field: SyncField) throws -> (String, String)? {
+        let name = String(key.dropFirst(cloudPrefix.count))
+        guard field.manual, name == normalized(name), !name.isEmpty, name.utf8.count <= 384,
+              case .text(let raw) = field.value else { throw SyncRecoveryError.invalidPayload }
+        if raw.isEmpty { return nil }
+        guard let separator = raw.firstIndex(of: "\n") else { throw SyncRecoveryError.invalidPayload }
+        let label = String(raw[..<separator]), value = String(raw[raw.index(after: separator)...])
+        guard valid(label, value), normalized(label) == name else { throw SyncRecoveryError.invalidPayload }
+        return (label, value)
+    }
     static func key(_ id: UUID) -> String { prefix + id.uuidString }
     static func normalized(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 }

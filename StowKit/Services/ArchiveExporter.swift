@@ -24,6 +24,7 @@ struct ExportRecord: Codable, Equatable, Sendable {
     var amount = ""
     var dueDate: String?
     var expiresAt: String?
+    var customFields: [String: String]?
 }
 
 struct ExportResult: Sendable {
@@ -67,7 +68,9 @@ actor ArchiveExporter {
                     try Data(text.utf8).write(to: url, options: .atomic)
                     textFile = "Text/" + path
                 }
-                records.append(Self.record(document, file: "Documents/" + relative, textFile: textFile))
+                var record = Self.record(document, file: "Documents/" + relative, textFile: textFile)
+                record.customFields = try await reader.customFields(for: document.id)
+                records.append(record)
             } catch is CancellationError { throw CancellationError() }
             catch { failures.append("\(document.title): \(error.localizedDescription)") }
         }
@@ -147,7 +150,8 @@ actor ArchiveExporter {
         Text/        The text StowKit read from each document, where it found any.
         manifest.json and manifest.csv
                      Title, date, sender, collections, tags, summary, and the SHA-256 of each
-                     original. Every original was re-hashed after copying and matched.
+                     original. The JSON manifest also includes custom fields.
+                     Every original was re-hashed after copying and matched.
 
         Documents in StowKit's Trash are not included.
         """

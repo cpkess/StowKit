@@ -35,6 +35,35 @@ import SwiftData
     }
     private func restart() throws { repository = nil; repository = try ArchiveRepository(root: root) }
 
+    func testCustomFieldsMergeConflictAndRemoval() throws {
+        let doc = try seed()
+        let legacy = try snapshot(doc.id)
+        try repository.saveCustomFields(["Policy": "A"], for: doc.id)
+        let base = try snapshot(doc.id)
+        XCTAssertEqual(base.fields["custom:policy"]?.value, .text("Policy\nA"))
+        try apply([base], to: "1")
+        try repository.saveCustomFields(["Policy": "B"], for: doc.id)
+        let other = remote(base, field: "custom:ref", value: .text("Ref\n42"))
+        try apply([other], to: "2")
+        XCTAssertEqual(try repository.customFields(doc.id), ["Policy": "B", "Ref": "42"])
+        try apply([remote(other, field: "custom:policy", value: .text("Policy\nC"))], to: "3")
+        try restart()
+        let conflict = try XCTUnwrap(repository.syncConflicts().first)
+        XCTAssertEqual(try repository.customFields(doc.id)["Policy"], "C")
+        try repository.resolveSyncConflict(conflict.id, choosing: .local)
+        XCTAssertEqual(try repository.customFields(doc.id)["Policy"], "B")
+        try apply([legacy], to: "4")
+        XCTAssertEqual(try repository.customFields(doc.id)["Ref"], "42")
+        let current = try snapshot(doc.id)
+        try apply([current], to: "5")
+        try apply([remote(current, field: "custom:ref", value: .text(""))], to: "6")
+        XCTAssertEqual(try repository.customFields(doc.id), ["Policy": "B"])
+        try repository.saveCustomFields([:], for: doc.id)
+        XCTAssertEqual(try snapshot(doc.id).fields["custom:policy"]?.value, .text(""))
+        XCTAssertThrowsError(try apply([remote(current, field: "custom:ref", value: .text("Other\n42"))], to: "7"))
+        XCTAssertEqual(try repository.incomingSyncToken(), "6")
+    }
+
     func testBackfillResumesAndPreservesNewerEdits() throws {
         let first = try seed(hash: "a", legacy: true), second = try seed(hash: "b", legacy: true)
         let third = try seed(hash: "c", legacy: true)

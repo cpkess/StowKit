@@ -28,7 +28,7 @@ extension ArchiveRepository {
         ], manualFields: ["name", "symbol"])
     }
 
-    func journalDocument(_ document: HouseholdDocument) throws {
+    func journalDocument(_ document: HouseholdDocument, custom: [String: String]? = nil) throws {
         let protected = Set(try analysis(document.id)?.protectedFields ?? UnderstandingPolicy.fields)
         var values: [String: SyncValue] = [
             "id": .text(document.id.uuidString), "contentHash": .text(document.contentHash),
@@ -46,10 +46,20 @@ extension ArchiveRepository {
         let key = "document:\(document.id.uuidString)"
         // Retain explicit false edges after removals; absence isn't a delete operation.
         if let record = try syncRecord(key) {
-            for field in try JSONDecoder().decode(SyncMetadata.self, from: record.payload).fields.keys where field.hasPrefix("membership:") {
+            let prior = try JSONDecoder().decode(SyncMetadata.self, from: record.payload).fields
+            for field in prior.keys where field.hasPrefix(LocalFields.cloudPrefix) {
+                values[field] = .text("")
+                manual.insert(field)
+            }
+            for field in prior.keys where field.hasPrefix("membership:") {
                 values[field] = .flag(false)
                 if protected.contains("collections") { manual.insert(field) }
             }
+        }
+        for (label, value) in try custom ?? customFields(document.id) {
+            let field = LocalFields.cloudPrefix + LocalFields.normalized(label)
+            values[field] = .text(label + "\n" + value)
+            manual.insert(field)
         }
         let definitions = try collections()
         for name in document.collections.sorted() {
@@ -87,6 +97,9 @@ extension ArchiveRepository {
             if metadata.fields[conflict.field] != observed { conflict.status = "superseded" }
         }
         let payload = try JSONEncoder().encode(metadata)
+        guard fields.count <= 1024, payload.count <= 1_048_576 else {
+            throw NSError(domain: "StowKit.Sync", code: 1, userInfo: [NSLocalizedDescriptionKey: "This document has too much metadata to sync. Shorten its fields and try again."])
+        }
         if let existing {
             existing.operationID = operationID; existing.payload = payload
             existing.pending = true; existing.changedAt = Date()

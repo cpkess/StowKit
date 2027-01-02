@@ -14,6 +14,10 @@ struct FilterBar: View {
                 Toggle("Include Related Words", isOn: Binding(
                     get: { library.filter.relatedTerms == true },
                     set: { library.filter.relatedTerms = $0 ? true : nil }))
+                Toggle("Suggest Similar Meanings", isOn: Binding(
+                    get: { library.filter.semantic == true },
+                    set: { library.filter.semantic = $0 ? true : nil }))
+                    .help("Compare English phrases on this Mac. Quoted phrases and numbers stay exact.")
                 Divider()
                 if !library.facets.tags.isEmpty {
                     Menu("Tag") { ForEach(library.facets.tags.prefix(40), id: \.name) { tag in Button("\(tag.name) (\(tag.count))") { library.filter.tag = tag.name } } }

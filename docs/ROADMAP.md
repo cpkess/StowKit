@@ -26,8 +26,8 @@ Drop a document into iCloud Drive from any device. One designated Mac reads, org
 ## Beta 8 delivery checklist
 
 1. **Implemented in development** · Combine amounts, document dates, a custom field, relationships and text in saved views. Rebuild the search cache from the archive.
-2. **Implemented locally** · Edit searchable name/value fields per document. Decide how to preserve fields across export, restore and iCloud before relying on them for essential records.
-3. **In progress** · Expand English search terms locally while preserving quoted phrases. Evaluate sentence-level semantic retrieval against realistic queries and verify fallback with language assets unavailable.
+2. **Implemented in development** · Search and edit custom fields, include them in manifest.json and sync changes through the document journal. Verify live CloudKit behavior before distribution. Test guided restore in Beta 9.
+3. **Implemented in development** · Offer optional English word expansion and sentence similarity. Preserve quoted phrases and ordinary search when the sentence model is unavailable. Measure relevance with a representative archive.
 4. **Implemented in development** · Browse household profiles, assign kinds and search linked documents. Verify navigation, long lists and accessibility with a representative archive.
 5. **Before distribution** · Validate a Beta 7 upgrade, indexing performance and saved views on a copy of a real archive. Verify the signed installer and updater.
 

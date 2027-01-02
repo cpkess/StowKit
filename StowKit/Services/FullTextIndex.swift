@@ -1,16 +1,19 @@
 import Foundation
 import SQLite3
+import NaturalLanguage
 
 /// Used exclusively by TextSearchService's background model actor. This is a disposable cache.
 final class FullTextIndex {
     private var database: OpaquePointer?
+    private let sentenceModel: () -> NLEmbedding?
     private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     struct Failure: LocalizedError {
         let code: Int32
         let message: String
         var errorDescription: String? { "Search index: \(message)" }
     }
-    init(url: URL, archiveID: UUID) throws {
+    init(url: URL, archiveID: UUID, sentenceModel: @escaping () -> NLEmbedding? = { NLEmbedding.sentenceEmbedding(for: .english) }) throws {
+        self.sentenceModel = sentenceModel
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let code = sqlite3_open_v2(url.path, &database, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
         guard code == SQLITE_OK else { let error = failure(code); sqlite3_close(database); database = nil; throw error }
@@ -164,6 +167,9 @@ final class FullTextIndex {
         }
         let (filterSQL, filterValues) = Self.conditions(filter)
         filters += filterSQL; values += filterValues
+        // Reuse the full SQL scope before considering any additional suggestions.
+        let scope = filters.joined(separator: " AND ")
+        let bindings = values
         if searching { filters.append("content MATCH ?"); values.append(expression!) }
         // FTS must drive the join, including count(*). With an ordinary JOIN SQLite can
         // scan the active-document index and rerun MATCH for every document (quadratic).
@@ -179,7 +185,39 @@ final class FullTextIndex {
             let excerpt = try rows("SELECT " + snippet + " FROM content WHERE rowid=? AND content MATCH ?", [row[1], expression!]).first?.first ?? ""
             return [row[0], excerpt]
         }
-        return (result, total)
+        guard searching, filter.semantic == true, let expression,
+              let model = sentenceModel(),
+              let request = SearchQuery.semanticQuery(query) else { return (result, total) }
+        let suggestions = try similar(request, excluding: expression, scope: scope, bindings: bindings, model: model)
+        let start = max(0, offset - total)
+        return (result + suggestions.dropFirst(start).prefix(max(0, limit - result.count)), total + suggestions.count)
+    }
+
+    // Keep inference off the main actor. Bound work per keystroke even on very large archives.
+    private func similar(_ request: (phrase: String, candidates: String), excluding exact: String,
+                         scope: String, bindings: [String], model: NLEmbedding) throws -> [[String]] {
+        let sql = """
+            SELECT d.id,d.title,snippet(content,-1,'','','…',20)
+            FROM content CROSS JOIN documents d ON content.rowid=d.rowid
+            WHERE \(scope) AND content MATCH ?
+            ORDER BY bm25(content,10.0,5.0,2.0,1.0),d.id LIMIT 48
+            """
+        let candidates = try rows(sql, bindings + ["(\(request.candidates)) NOT (\(exact))"])
+        var ranked: [(distance: Double, row: [String])] = []
+        for row in candidates {
+            try Task.checkCancellation()
+            let title = String(row[1].prefix(180))
+            let excerpt = String(row[2].prefix(300))
+            let titleScore = model.distance(between: request.phrase, and: title)
+            let score = excerpt.isEmpty || title == excerpt ? titleScore :
+                min(titleScore, model.distance(between: request.phrase, and: excerpt))
+            if score.isFinite && score < 0.98 {
+                ranked.append((score, [row[0], "Similar meaning · " + (score == titleScore ? title : excerpt)]))
+            }
+        }
+        return ranked.sorted {
+            $0.distance == $1.distance ? $0.row[0] < $1.row[0] : $0.distance < $1.distance
+        }.prefix(10).map(\.row)
     }
 
     /// SQL for a filter. Text matches ignore case; periods and "upcoming" use today's bounds.

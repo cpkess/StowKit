@@ -68,6 +68,35 @@ import SQLite3
         XCTAssertEqual(try JSONDecoder().decode([OldPage].self, from: data).first?.text, "Identical line")
     }
 
+    func testCustomFieldsRoundTripAcrossTwoArchivesWithoutOriginalDownload() async throws {
+        let a = try archive("A"), doc = try seed(a, name: "A")
+        let b = try archive("B", joining: a.archiveID), server = FakeArchiveCloud()
+        try a.saveCustomFields(["Policy number": "0007"], for: doc.id)
+        let (ca, _, readerA) = try await coordinator(a, name: "A", server: server)
+        let (cb, _, readerB) = try await coordinator(b, name: "B", server: server)
+        await sync(ca)
+        let afterUploadVerification = await server.originalDownloads
+        XCTAssertEqual(afterUploadVerification, 1)
+        await sync(cb)
+        let copy = try XCTUnwrap(b.matching(hash: doc.contentHash))
+        XCTAssertEqual(try b.customFields(copy.id), ["Policy number": "0007"])
+        let filter = LibraryFilter(fieldName: "policy number", fieldValue: "0007")
+        let page = try await readerB.search("", destination: .recent, filter: filter, newestFirst: true)
+        XCTAssertEqual(page.hits.first?.document.id, copy.id)
+        try b.saveCustomFields(["Policy number": "0008"], for: copy.id)
+        await sync(cb)
+        await sync(ca)
+        XCTAssertEqual(try a.customFields(doc.id)["Policy number"], "0008")
+        let stale = try await readerA.search("", destination: .recent, filter: filter, newestFirst: true)
+        XCTAssertEqual(stale.total, 0)
+        try a.saveCustomFields([:], for: doc.id)
+        await sync(ca)
+        await sync(cb)
+        XCTAssertTrue(try b.customFields(copy.id).isEmpty)
+        let downloads = await server.originalDownloads
+        XCTAssertEqual(downloads, afterUploadVerification)
+    }
+
     func testSecondDeviceReceivesSearchableMetadataWithoutOriginalDownload() async throws {
         let a = try archive("A"), doc = try seed(a, name: "A", text: "Insurance umbrella coverage fictional zebra")
         let b = try archive("B", joining: a.archiveID), server = FakeArchiveCloud()

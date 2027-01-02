@@ -2,6 +2,14 @@
 
 ## StowKit 2.0 Beta 8 development (21)
 
+### Custom fields and sentence search
+
+All 262 hosted tests passed on Apple silicon in 137.8 seconds. A separate additional test passed using two temporary archives and a simulated CloudKit transport. It checked initial field delivery, an edit in the other archive, removal, search index updates and zero extra original downloads after the initial verification read. Other tests covered field conflicts, malformed changes, missing fields from older clients, JSON export preserving leading zeroes, semantic pagination, collection and amount filters, Trash, quotes and direct search without the sentence model.
+
+The English model ranked “Car servicing” after the direct match for “vehicle maintenance”. Relevance varies. Suggestions are limited to ten from up to 48 text candidates. These checks did not exercise live CloudKit, a real archive upgrade, signing or the updater.
+
+### Initial search checkpoint
+
 All 258 hosted tests passed on Apple silicon in 188.3 seconds using an isolated app identity and temporary archives. New checks cover amount parsing, inclusive limits, older filter decoding, saved queries after reopening and rebuilding, quoted phrases, field edits and removal, shared profiles and Trash exclusion.
 
 Rendered advanced filters and household profiles on macOS with fictional data. Increased the filter sheet height to show the exact-value row with both date pickers open and revised profile count wording. All seven filter tests and a temporary rendering test passed after these adjustments. A real archive upgrade, language model quality, signed distribution and updater checks remain outstanding.

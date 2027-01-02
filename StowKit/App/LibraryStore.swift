@@ -186,7 +186,9 @@ final class LibraryStore {
         storage = DocumentStorageManager(root: root)
         thumbnails = ThumbnailService(storage: storage)
     }
+    private(set) var fieldRevision = 0
     func refreshCloudState() {
+        fieldRevision &+= 1
         if isOrganizingInbox { refreshOrganizeItems() }
         cloudConflicts = (try? repository?.syncConflicts()) ?? []
         collections = (try? repository?.collections()) ?? collections
@@ -383,6 +385,7 @@ final class LibraryStore {
     func saveCustomFields(_ values: [String: String], for id: UUID) throws {
         guard canReceiveFiles, let repository else { throw ArchiveError.missingRecord }
         try repository.saveCustomFields(values, for: id)
+        syncNow()
         refreshTextSearch(resetLimit: false)
     }
     func profileDocuments(_ entity: String) async throws -> SearchPage {

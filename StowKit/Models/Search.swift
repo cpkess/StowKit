@@ -41,8 +41,18 @@ struct HomeOverview: Equatable, Sendable {
 /// Treat all user input as literal words. Quoted groups are phrases; unquoted words are prefixes.
 /// SQL and FTS operators are never accepted from user input.
 enum SearchQuery {
+    private static let filler: Set<String> = ["a", "an", "and", "for", "the", "did", "to", "my", "is", "on", "of", "how", "when", "what", "where", "much", "i", "was", "me", "find", "show", "pay", "paid", "in", "from", "with"]
+
+    static func semanticQuery(_ input: String) -> (phrase: String, candidates: String)? {
+        guard input.count <= 240, !input.contains("\""), !input.contains(where: \.isNumber) else { return nil }
+        let words = input.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+            .filter { !filler.contains($0) && $0.count > 1 }
+        guard (2...8).contains(words.count) else { return nil }
+        return (words.joined(separator: " "), words.map { clause($0, related: true) }.joined(separator: " OR "))
+    }
+
     private static let vocabulary = [
-        ["vehicle", "car", "automobile", "auto"], ["repair", "repairs", "maintenance", "servicing"],
+        ["vehicle", "car", "automobile", "auto"], ["repair", "repairs", "maintenance", "servicing", "fix"],
         ["bill", "invoice", "statement"], ["dental", "dentist", "orthodontic"],
         ["home", "house", "residence"], ["tuition", "school", "education"],
         ["warranty", "guarantee"], ["prescription", "pharmacy", "medication"]

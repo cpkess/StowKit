@@ -103,6 +103,9 @@ extension ArchiveRepository {
             }
         }
         let updated = SyncMetadata(archiveID: archiveID, recordKey: remote.recordKey, fields: mergedFields)
+        guard mergedFields.count <= 1024, try JSONEncoder().encode(updated).count <= 1_048_576 else {
+            throw SyncRecoveryError.invalidPayload
+        }
         try saveMemberships(updated, documentID: document.id)
         try materialize(updated, document: document)
         // Keep old alternatives as history when a newer field supersedes them.
@@ -133,10 +136,11 @@ extension ArchiveRepository {
         for key in immutable where remote.fields[key]?.value != local.fields[key]?.value { throw SyncRecoveryError.invalidPayload }
         for (key, old) in local.fields where !key.hasPrefix("membership:") {
             // Macs before 1.5 don't send the V9 fields; their absence means "no observation".
-            if Self.addedInV9.contains(key) && remote.fields[key] == nil { continue }
+            if (Self.addedInV9.contains(key) || key.hasPrefix(LocalFields.cloudPrefix)) && remote.fields[key] == nil { continue }
             guard let incoming = remote.fields[key], Self.sameType(old.value, incoming.value) else { throw SyncRecoveryError.invalidPayload }
         }
         for (key, value) in remote.fields {
+            if key.hasPrefix(LocalFields.cloudPrefix) { _ = try LocalFields.decode(key, value) }
             guard value.algorithmVersion > 0 else { throw SyncRecoveryError.invalidPayload }
             if key.hasPrefix("membership:") {
                 guard case .flag = value.value,
@@ -187,6 +191,16 @@ extension ArchiveRepository {
         }
         let id = old.id
         guard let record = try context.fetch(FetchDescriptor<Record>(predicate: #Predicate { $0.id == id })).first else { throw ArchiveError.missingRecord }
+        var custom = try customFields(id)
+        let before = custom
+        for (key, field) in fields where key.hasPrefix(LocalFields.cloudPrefix) {
+            let normalized = String(key.dropFirst(LocalFields.cloudPrefix.count))
+            if let prior = custom.keys.first(where: { LocalFields.normalized($0) == normalized }) {
+                custom.removeValue(forKey: prior)
+            }
+            if let (name, value) = try LocalFields.decode(key, field) { custom[name] = value }
+        }
+        if custom != before { try replaceFields(custom, for: id) }
         if document != old { document.modifiedAt = Date(); record.updateMetadata(from: document); markSearchChanged(id) }
         let analysis: Analysis
         if let existing = try self.analysis(id) { analysis = existing }

@@ -1,3 +1,4 @@
+import NaturalLanguage
 import XCTest
 import CryptoKit
 @testable import StowKit
@@ -99,6 +100,41 @@ import CryptoKit
             XCTAssertEqual(result.hits.map(\.document.id), [doc.id])
         }
         await library.shutdownForSwitch()
+    }
+
+    func testMissingSentenceModelKeepsDirectMatches() throws {
+        let index = try FullTextIndex(url: root.appendingPathComponent("Fallback.sqlite"), archiveID: repository.archiveID, sentenceModel: { nil })
+        let direct = try add("Vehicle maintenance")
+        try index.replace(direct, body: "", failed: false)
+        try index.replace(add("Car servicing"), body: "", failed: false)
+        let result = try index.search("vehicle maintenance", destination: .recent, filter: LibraryFilter(semantic: true),
+                                      newestFirst: true, offset: 0, limit: 10)
+        XCTAssertEqual(result.total, 1)
+        XCTAssertEqual(result.rows.first?.first, direct.id.uuidString)
+    }
+
+    func testSemanticSuggestionsRespectScopeAndPagination() async throws {
+        XCTAssertNil(SearchQuery.semanticQuery("\"vehicle maintenance\""))
+        XCTAssertNil(SearchQuery.semanticQuery("vehicle maintenance 123"))
+        let exact = try add("Vehicle maintenance", collections: ["Auto"])
+        let similar = try add("Car servicing", collections: ["Auto"])
+        try add("Vehicle repairs", collections: ["Other"])
+        try add("Car maintenance", collections: ["Auto"], trashed: true)
+        let filter = LibraryFilter(semantic: true)
+        let first = try await service.search("vehicle maintenance", destination: .collection("Auto"), filter: filter, newestFirst: true, limit: 1)
+        XCTAssertEqual(first.hits.first?.document.id, exact.id)
+        let quoted = try await titles(filter, query: "\"vehicle maintenance\"")
+        XCTAssertEqual(quoted, [exact.title])
+        guard NLEmbedding.sentenceEmbedding(for: .english) != nil else {
+            XCTAssertEqual(first.total, 1)
+            return
+        }
+        XCTAssertEqual(first.total, 2)
+        let second = try await service.search("vehicle maintenance", destination: .collection("Auto"), filter: filter, newestFirst: true, offset: 1, limit: 1)
+        XCTAssertEqual(second.hits.first?.document.id, similar.id)
+        XCTAssertTrue(second.hits.first?.snippet.hasPrefix("Similar meaning") == true)
+        let restricted = try await titles(LibraryFilter(minimumCents: 100, semantic: true), query: "vehicle maintenance")
+        XCTAssertTrue(restricted.isEmpty)
     }
 
     func testEachFilterNarrowsTheView() async throws {

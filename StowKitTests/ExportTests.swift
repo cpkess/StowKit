@@ -44,6 +44,15 @@ import CryptoKit
         return try await ArchiveExporter(storage: storage, reader: reader).export(documents, into: root, progress: { _, _ in })
     }
 
+    func testCustomFieldsInManifest() async throws {
+        let doc = try add("Insurance")
+        let fields = ["Policy": "000123", "Reference": "é, 42"]
+        try repository.saveCustomFields(fields, for: doc.id)
+        let result = try await export()
+        let data = try Data(contentsOf: result.folder.appendingPathComponent("manifest.json"))
+        XCTAssertEqual(try JSONDecoder().decode([ExportRecord].self, from: data).first?.customFields, fields)
+    }
+
     func testExportIsPlainFilesVerifiedAgainstTheirOriginals() async throws {
         try add("Property tax receipt", collections: ["Taxes"], text: "Wood County Treasurer receipt")
         try add("Kitchen proposal", collections: ["Home", "Financial"])

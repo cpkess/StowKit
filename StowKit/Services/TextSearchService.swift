@@ -195,6 +195,14 @@ import SwiftData
     }
 
 
+    func customFields(for id: UUID) throws -> [String: String]? {
+        let key = LocalFields.key(id)
+        let context = ModelContext(modelContainer)
+        let request = FetchDescriptor<ArchiveSchemaV6.SyncCheckpoint>(predicate: #Predicate { $0.key == key })
+        guard let row = try context.fetch(request).first else { return nil }
+        return try JSONDecoder().decode([String: String].self, from: Data(row.value.utf8))
+    }
+
     func pages(for id: UUID) throws -> [ExtractedTextPage] {
         let context = ModelContext(modelContainer)
         let descriptor = FetchDescriptor<Page>(predicate: #Predicate { $0.documentID == id }, sortBy: [SortDescriptor(\.pageIndex)])

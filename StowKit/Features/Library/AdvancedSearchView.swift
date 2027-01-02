@@ -37,7 +37,7 @@ struct AdvancedSearchView: View {
                         Text("Keeping \(period.label)").font(.caption)
                     }
                 }
-                Section("Custom field on this Mac") {
+                Section("Custom field") {
                     TextField("Field", text: $field, prompt: Text("Invoice number"))
                     TextField("Exact value", text: $value, prompt: Text("Any value"))
                 }
@@ -90,12 +90,17 @@ struct DocumentFieldsView: View {
                 LabeledContent(key, value: saved[key] ?? "").textSelection(.enabled)
             }
             if !error.isEmpty { Text(error).foregroundStyle(.orange) }
-            if !saved.isEmpty { Text("On this Mac only").font(.caption).foregroundStyle(.secondary) }
-        }.onAppear {
+        }.onChange(of: library.fieldRevision, initial: true) { _, _ in
+            guard !editing else { return }
             do { saved = try library.customFields(id); loaded = true }
             catch { self.error = error.localizedDescription }
-        }.sheet(isPresented: $editing) {
+        }.sheet(isPresented: $editing, onDismiss: {
+            do { saved = try library.customFields(id) } catch { self.error = error.localizedDescription }
+        }) {
             FieldEditor(fields: saved) { fields in
+                guard try library.customFields(id) == saved else {
+                    throw NSError(domain: "StowKit.Fields", code: 2, userInfo: [NSLocalizedDescriptionKey: "Fields changed elsewhere. Cancel and reopen to review the latest values."])
+                }
                 try library.saveCustomFields(fields, for: id)
                 saved = fields
             }
@@ -124,7 +129,7 @@ private struct FieldEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Custom fields").font(.title2.bold())
-            Text("Searchable on this Mac only. These fields aren’t included in iCloud sync, processed files or exports.").fixedSize(horizontal: false, vertical: true)
+            Text("Fields are included in JSON exports and shared with anyone who can access this archive when iCloud sync is enabled. Originals stay unchanged.").fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 ForEach($rows) { $row in
                     let rowID = row.id
