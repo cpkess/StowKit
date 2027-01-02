@@ -1,5 +1,13 @@
 # Validation
 
+## StowKit 2.0 Beta 8 distribution (21)
+
+A signed production CloudKit verifier used an isolated private zone and two local stores on one Mac. Verified multi-chunk upload, independent hash check, searchable text and custom fields before fetching the original, byte-identical download, return edits, field removal and reindexing. The verifier removed its zone. Separate accounts and physical devices were not tested.
+
+A temporary signed utility used SQLite read-only backup connections to copy the Beta 7 library and search cache inside the app container. Beta 8 rebuilt the index and reopened the copy. Active and Trash counts, document metadata including stored hashes, and saved views matched. The utility removed the snapshot. This did not re-hash the owner’s originals or measure a large archive.
+
+Gamergrams signed the universal app and Share extension. Apple accepted the app (`6d8afb7b-9fb5-4b06-8da3-084786cd1768`) and disk image (`6d046ea1-61da-488a-a3db-cf5a2e3d1163`). Both tickets and Gatekeeper checks passed. The mounted binaries matched the signed export. The update key and beta channel matched installed build 20. SHA-256 for the stapled DMG is `c41f3ab965c70fc4a72ae30a783ac757a03ac4fc1b7afb419d270ca17029b355`.
+
 ## StowKit 2.0 Beta 8 development (21)
 
 ### Custom fields and sentence search

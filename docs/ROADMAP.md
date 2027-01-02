@@ -1,8 +1,8 @@
 # StowKit release plan
 
-Baseline · [2.0 Beta 7 (20)](releases/v2.0.0-beta.7.md)
+Baseline · [2.0 Beta 8 (21)](releases/v2.0.0-beta.8.md)
 
-In development · [2.0 Beta 8 (21)](releases/v2.0.0-beta.8.md)
+Next milestone · 2.0 Beta 9
 
 Scope · A private household archive on a Mac, with iCloud Drive for intake and optional CloudKit sync. Release order reflects priorities. Dates depend on verification.
 
@@ -25,11 +25,11 @@ Drop a document into iCloud Drive from any device. One designated Mac reads, org
 
 ## Beta 8 delivery checklist
 
-1. **Implemented in development** · Combine amounts, document dates, a custom field, relationships and text in saved views. Rebuild the search cache from the archive.
-2. **Implemented in development** · Search and edit custom fields, include them in manifest.json and sync changes through the document journal. Verify live CloudKit behavior before distribution. Test guided restore in Beta 9.
-3. **Implemented in development** · Offer optional English word expansion and sentence similarity. Preserve quoted phrases and ordinary search when the sentence model is unavailable. Measure relevance with a representative archive.
-4. **Implemented in development** · Browse household profiles, assign kinds and search linked documents. Verify navigation, long lists and accessibility with a representative archive.
-5. **Before distribution** · Validate a Beta 7 upgrade, indexing performance and saved views on a copy of a real archive. Verify the signed installer and updater.
+1. **Implemented** · Combine amounts, document dates, a custom field, relationships and text in saved views. Rebuild the search cache from the archive.
+2. **Implemented** · Search and edit custom fields, include them in manifest.json and sync changes through the document journal. Verified field edits, removal and search in an isolated production zone. Test guided restore in Beta 9.
+3. **Implemented** · Offer optional English word expansion and sentence similarity. Preserve quoted phrases and ordinary search when the sentence model is unavailable. Measure relevance with a representative archive.
+4. **Implemented** · Browse household profiles, assign kinds and search linked documents. Verify navigation, long lists and accessibility with a representative archive.
+5. **Verified on a snapshot** · Rebuild the search index and reopen a Beta 7 archive with unchanged document metadata, counts and saved views. See [validation](VALIDATION.md) for distribution checks.
 
 ## Beta 7 delivery checklist
 
