@@ -1,14 +1,16 @@
 # Validation
 
-## StowKit 2.0 RC 1 development (23)
+## StowKit 2.0 RC 1 distribution (23)
 
 The Apple silicon suite passed 276 tests in 175 seconds under a separate application identity. New tests cover category search, direct links, decoding the original file detail choices and previewing folder layouts. The test logs include intermittent Core Data file-open diagnostics also present in Beta 9 test runs. Their cause remains unconfirmed.
 
-After moving custom-field decoding into the sync layer, 61 focused checks passed across settings, search, cloud and recovery. An isolated test window rendered all eight categories at 830 × 560, plus a disconnected folder and empty search. The captures showed the processed file example and the setup prompt. Some SwiftUI elements including the selected row and header were absent from offscreen captures. The live desktop connection expired before interactive checks.
+After moving custom-field decoding into the sync layer, 61 focused checks passed across settings, search, cloud and recovery. An isolated test window rendered all eight categories at 830 × 560, plus a disconnected folder and empty search. The captures showed the processed file example and the setup prompt. Some SwiftUI elements including the selected row and header were absent from offscreen captures. A subsequent live check confirmed that the category selection and headings were present in the accessibility tree.
 
 With 50,000 synthetic records, building the search index took 18.97 seconds and reopening it took 1.81 ms. Across 30 queries the median was 45.6 ms and p95 was 263.8 ms. The first 50 IDs took 2.92 ms. The cache occupied 468.6 MB. This measures the index separately from importing, OCR and UI rendering.
 
-Pending checks include live keyboard and VoiceOver navigation, migration on a second Mac, signed installer validation and the Beta 9 upgrade.
+In the isolated RC 1 window, Command-comma opened Settings. Typing “backup” filtered to Backup & Restore. Return cleared the filter and retained the category. Tab moved from search to the list, arrows changed categories and Command-F returned to search. “OCR” showed Reading & AI and Escape restored the prior selection. VoiceOver spoke the search label and parts of category names. Repeated window and dialog announcements interrupted some speech during automated focus changes. Recheck uninterrupted navigation manually before stable release. Migration on a second Mac remains unverified.
+
+Apple accepted the universal Gamergrams app (`3ada951e-3df3-46ea-b8fd-d8e537f25e7a`) and DMG (`a86bbc01-50c8-4c5f-9250-7aa3a4f2e371`). Both stapled tickets validated. Gatekeeper accepted the mounted app. Its executable and Share extension matched the export. Sparkle verified the disk image and update feed signatures. DMG SHA-256 `0ad08611b13930a5473074269f2e1a8f831dca7c3e2dbcca1e54d7fd522d427d`.
 
 ## StowKit 2.0 Beta 9 distribution (22)
 

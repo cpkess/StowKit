@@ -1,8 +1,6 @@
 # StowKit release plan
 
-Baseline · [2.0 Beta 9 (22)](releases/v2.0.0-beta.9.md)
-
-In development · [2.0 Release Candidate 1 (23)](releases/v2.0.0-rc.1.md)
+Published prerelease · [2.0 Release Candidate 1 (23)](releases/v2.0.0-rc.1.md)
 
 Scope · A private household archive on a Mac, with iCloud Drive for intake and optional CloudKit sync. Release order reflects priorities. Dates depend on verification.
 
