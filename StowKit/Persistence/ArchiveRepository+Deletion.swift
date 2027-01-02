@@ -120,6 +120,7 @@ extension ArchiveRepository {
 
     private func removeLocalRecords(_ document: HouseholdDocument) throws {
         let id = document.id, hash = document.contentHash
+        try clearHistory(id)
         try removeFields(id)
         for record in try context.fetch(FetchDescriptor<Record>(predicate: #Predicate { $0.id == id })) { context.delete(record) }
         if let analysis = try analysis(id) { context.delete(analysis) }

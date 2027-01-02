@@ -139,7 +139,11 @@ extension ArchiveRepository {
         job.resultData = try JSONEncoder().encode(result)
         job.state = "complete"; job.error = nil; job.updatedAt = Date()
         markSearchChanged(id)
-        do { try journalDocument(document); try save() }
+        do {
+            try recordFiling(before: before, after: document, provider: result.provider)
+            try journalDocument(document)
+            try save()
+        }
         catch { context.rollback(); throw error }
     }
     func acceptAnalysis(_ id: UUID) throws {

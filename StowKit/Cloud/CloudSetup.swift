@@ -12,6 +12,11 @@ import Combine
     }
     static var environment: String { Bundle.main.object(forInfoDictionaryKey: "StowKitCloudEnvironment") as? String ?? "Development" }
     static var activeRoot: URL {
+        if let id = UserDefaults.standard.string(forKey: "StowKitRecoveryCopy").flatMap(UUID.init(uuidString:)) {
+            let restored = BackupController.restores.appendingPathComponent(id.uuidString)
+            if FileManager.default.fileExists(atPath: restored.appendingPathComponent("Restore.complete").path),
+               FileManager.default.fileExists(atPath: restored.appendingPathComponent("Library.store").path) { return restored }
+        }
         let relative = UserDefaults.standard.string(forKey: "StowKitArchiveRoot")
         let root = root(for: relative, thisMacArchiveID: UserDefaults.standard.string(forKey: LibraryStore.thisMacArchiveKey),
                         base: DocumentStorageManager.defaultRoot)
@@ -145,6 +150,7 @@ import Combine
                 let binding = CloudArchiveBinding(containerID: configured, environment: CloudSetup.environment, accountID: account,
                     archiveID: archiveID, zoneName: zone.zoneName, ownerName: zone.ownerName, shared: true)
                 let root = try CloudSetup.prepareArchive(binding)
+                UserDefaults.standard.removeObject(forKey: "StowKitRecoveryCopy")
                 NotificationCenter.default.post(name: .stowKitSwitchArchive, object: root)
             } catch {
                 let alert = NSAlert(); alert.messageText = "Unable to Join Household"; alert.informativeText = error.localizedDescription; alert.runModal()

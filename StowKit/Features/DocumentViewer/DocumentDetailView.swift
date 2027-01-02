@@ -98,6 +98,7 @@ struct DocumentDetailView: View {
                                 RelatedDocumentsView(document: document, load: related, open: openDocument)
                             }
                             if let fieldStore {
+                                ProcessingHistoryView(library: fieldStore, document: document)
                                 DocumentFieldsView(library: fieldStore, id: document.id, trashed: document.trashedAt != nil)
                             }
                             UnderstandingInspector(snapshot: analysis, isTrashed: document.trashedAt != nil, retry: retryAnalysis, apply: applyAnalysis)

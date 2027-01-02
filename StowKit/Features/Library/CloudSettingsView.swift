@@ -7,7 +7,9 @@ struct CloudSettingsView: View {
         Section("Archive sync") {
             Label(library.cloudStatus, systemImage: library.cloudHasError ? "icloud.slash" : "icloud")
                 .foregroundStyle(library.cloudHasError ? .orange : .secondary)
-            if CloudSetup.containerID == nil {
+            if library.isRestoredCopy {
+                Text("Return to the main library to use iCloud.").font(.caption)
+            } else if CloudSetup.containerID == nil {
                 Text("This build stores your archive on this Mac. You can still choose a scan folder in iCloud Drive under Imports.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {

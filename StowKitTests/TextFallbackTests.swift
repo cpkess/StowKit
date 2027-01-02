@@ -42,15 +42,20 @@ final class TextFallbackTests: XCTestCase {
 
     /// The model is asked only when recognition failed, and only its better answer is kept.
     func testModelIsAskedOnlyForUnusablePagesAndOnlyWinsWhenBetter() async throws {
-        let page = Self.image(of: "STOWKIT QA FICTIONAL ONLY Household utility bill for August 2026 total $84.20 due September 30 account 55-2213 for the home at 14 Example Lane")
+        let page = Self.image(lines: [
+            "Fictional Water Department", "Household utility bill for August",
+            "Service invoice number 75281", "Amount due 124.80",
+            "Please keep this statement for your records"
+        ])
         let reader = StubReader(output: "STOWKIT QA FICTIONAL ONLY Certificate of live birth State of Ohio")
         let service = OCRService(modelReader: reader)
         let recognized = try await service.readForTesting(page)
         XCTAssertFalse(recognized.readByModel, "readable text must not be sent to a model")
+        XCTAssertTrue(recognized.text.contains("75281"), recognized.text)
         let asked = await reader.calls
-        XCTAssertEqual(asked, 0)
+        XCTAssertEqual(asked, 0, recognized.text)
 
-        let unreadable = Self.image(of: "\u{FFFD}\u{FFFD} xwq zzt @@@")
+        let unreadable = Self.image(lines: ["xwq zzt @@@"])
         let second = try await service.readForTesting(unreadable)
         let askedAgain = await reader.calls
         XCTAssertEqual(askedAgain, 1, "an unusable page is offered to the model")
@@ -180,18 +185,20 @@ final class TextFallbackTests: XCTestCase {
         func read(_ image: CGImage) async throws -> String { calls += 1; return output }
     }
 
-    private static func image(of text: String) -> CGImage {
-        let size = CGSize(width: 1400, height: 300)
+    private static func image(lines: [String]) -> CGImage {
+        let size = CGSize(width: 1160, height: 720)
         let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
                                 bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(CGRect(origin: .zero, size: size))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 34), .foregroundColor: NSColor.black])
-            .draw(at: CGPoint(x: 30, y: 130))
-        NSGraphicsContext.restoreGraphicsState()
+        for (i, line) in lines.enumerated() {
+            let text = NSAttributedString(string: line, attributes: [
+                .init(kCTFontAttributeName as String): CTFontCreateWithName("Helvetica" as CFString, 40, nil),
+                .init(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1)])
+            context.textPosition = CGPoint(x: 34, y: 610 - i * 110)
+            CTLineDraw(CTLineCreateWithAttributedString(text), context)
+        }
         return context.makeImage()!
     }
 }

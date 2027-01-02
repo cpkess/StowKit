@@ -121,6 +121,23 @@ final class LibraryStore {
     @ObservationIgnored private var shownQuery: ShownQuery?
     private struct ShownQuery: Equatable { let text: String, destination: LibraryDestination?, filter: LibraryFilter, newestFirst: Bool }
     @ObservationIgnored private let processingEnabled: Bool
+    func processingHistory(_ id: UUID) throws -> ProcessingHistory {
+        guard let repository else { throw ArchiveError.missingRecord }
+        return try repository.history(id)
+    }
+    func undoFiling(_ id: UUID, event: UUID) throws {
+        guard let repository, canReceiveFiles else { throw ArchiveError.missingRecord }
+        try repository.undoFiling(id, event: event)
+        analysisDidUpdate(id)
+    }
+
+    func healthInputs() throws -> ([HouseholdDocument], Set<UUID>) {
+        guard let repository, isReady, !cloudAccessSuspended else { throw ArchiveError.missingRecord }
+        return try (repository.documents(), repository.cloudOriginalIDs())
+    }
+    let backups = BackupController()
+    var showBackups = false
+    var isRestoredCopy: Bool { BackupController.isRestore(storage.root) }
     let storage: DocumentStorageManager
     let thumbnails: ThumbnailService
     @ObservationIgnored private var repository: ArchiveRepository?
@@ -196,6 +213,7 @@ final class LibraryStore {
         refreshTextSearch(resetLimit: false)
     }
     func connectCloud() async {
+        guard !isRestoredCopy else { return }
         guard let repository, let reader = textSearchService, isolatedDefaults == nil, !cloudBusy, !switchingArchive else { return }
         cloudBusy = true; defer { cloudBusy = false }
         do {
@@ -275,6 +293,7 @@ final class LibraryStore {
     }
     func shutdownForSwitch() async {
         switchingArchive = true
+        await backups.stop()
         inboxFolder?.stop(); sharedInbox?.stop()
         cloudTimer?.cancel(); searchTask?.cancel()
         await cloudCoordinator?.stop(); await processor?.stop(); await intelligenceProcessor?.stop()
@@ -289,7 +308,7 @@ final class LibraryStore {
     /// This Mac's own archive ID, remembered so a stale iCloud copy of it is never reopened.
     static let thisMacArchiveKey = "StowKitThisMacArchiveID"
     private var isThisMacArchive: Bool { storage.root.standardizedFileURL == DocumentStorageManager.defaultRoot.standardizedFileURL }
-    var archiveTitle: String { isSharedArchive ? "Shared Household" : (cloudEnabled ? "iCloud" : "On This Mac") }
+    var archiveTitle: String { isRestoredCopy ? "Restored copy" : isSharedArchive ? "Shared Household" : (cloudEnabled ? "iCloud" : "On This Mac") }
 
     /// Launch-time: find the one archive in iCloud and use it. See `ArchiveResolver`.
     private func resolveArchive() async {
@@ -669,13 +688,18 @@ final class LibraryStore {
             reconcileSelection()
             if isThisMacArchive { await ArchiveCopies.retire(duplicatesOf: repository, under: storage.root) }
             guard !switchingArchive else { return }
-            if processingEnabled && isolatedDefaults == nil { await resolveArchive() }
+            if isRestoredCopy {
+                cloudStatus = "Restored locally. Sync and automatic imports are off."
+                archiveNote = cloudStatus
+            } else if processingEnabled && isolatedDefaults == nil { await resolveArchive() }
             guard !switchingArchive else { return }
             isLoading = false
-            if processingEnabled && !cloudReadOnly && !cloudAccessSuspended {
+            if processingEnabled && !isRestoredCopy && !cloudReadOnly && !cloudAccessSuspended {
                 processor?.start(); processUnprocessedRemote(); intelligenceProcessor?.start()
             }
-            if processingEnabled { startFolders(importer) }
+            if processingEnabled && !isRestoredCopy { startFolders(importer) }
+            backups.start(self, archiveID: repository.archiveID, defaults: isolatedDefaults ?? .standard,
+                          schedule: processingEnabled && isolatedDefaults == nil)
         } catch {
             isReady = false
             startupError = error.localizedDescription

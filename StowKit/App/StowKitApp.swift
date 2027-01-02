@@ -68,6 +68,8 @@ struct StowKitApp: App {
                     .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(!library.canReceiveFiles || library.inboxCount == 0)
                 Button("Import from paperless-ngx…") { library.importPaperless() }
                     .disabled(!library.canReceiveFiles || library.paperlessProgress != nil)
+                Button("Backup & Restore…") { library.showBackups = true }
+                    .disabled(library.isLoading || library.cloudAccessSuspended)
                 Button("Export Archive…") { library.exportArchive() }
                     .keyboardShortcut("e", modifiers: [.command, .shift]).disabled(!library.isReady || library.exportProgress != nil)
                 Button("Sync Now") { library.syncNow() }.disabled(!library.cloudEnabled)
@@ -100,7 +102,7 @@ struct StowKitApp: App {
                         LabeledContent("Documents", value: "\(library.statistics.documents)")
                         ArchiveUsageView(library: library)
                         Button("Export Archive…") { library.exportArchive() }.disabled(!library.isReady || library.exportProgress != nil)
-                        Text("Export writes every document, its text, and a manifest to a folder you choose, readable without StowKit. iCloud keeps your Macs in step but is not a backup: a deletion syncs too. Export regularly, or keep Time Machine on.")
+                        Text("Export saves readable files outside Trash. Use File → Backup & Restore for a full copy with Trash, rules, saved views and searchable text. Deletions sync through iCloud.")
                             .font(.caption).foregroundStyle(.secondary)
                         Button(library.isRebuildingIndex ? "Rebuilding Search Index…" : "Rebuild Search Index") { library.rebuildSearchIndex() }
                             .disabled(!library.isReady || library.isRebuildingIndex)

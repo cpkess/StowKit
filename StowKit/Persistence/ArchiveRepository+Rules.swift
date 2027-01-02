@@ -271,3 +271,76 @@ extension ArchiveRepository {
         } catch { context.rollback(); throw error }
     }
 }
+
+struct ProcessingHistory: Codable, Sendable {
+    struct Event: Identifiable, Codable, Sendable {
+        var id = UUID()
+        var date = Date()
+        let label: String
+    }
+    var events: [Event] = []
+    var before: HouseholdDocument?
+    var after: HouseholdDocument?
+    static func key(_ id: UUID) -> String { "processing-history-v1/" + id.uuidString }
+
+    mutating func add(_ label: String) {
+        events.insert(Event(label: label), at: 0)
+        events = Array(events.prefix(30))
+    }
+}
+
+extension ArchiveRepository {
+    func history(_ id: UUID) throws -> ProcessingHistory {
+        try storedJSON(ProcessingHistory.key(id)) ?? ProcessingHistory()
+    }
+
+    func recordStep(_ id: UUID, _ label: String) throws {
+        var log = try history(id)
+        log.add(label)
+        try writeJSON(log, ProcessingHistory.key(id))
+    }
+
+    func recordFiling(before: HouseholdDocument, after: HouseholdDocument, provider: String) throws {
+        var log = try history(after.id)
+        var comparable = after
+        comparable.modifiedAt = before.modifiedAt
+        if comparable != before {
+            log.before = before
+            log.after = after
+            log.add("Updated details with \(provider)")
+        } else {
+            if log.after == before { log.after = after }
+            log.add("Reviewed with \(provider) · No changes")
+        }
+        try writeJSON(log, ProcessingHistory.key(after.id))
+    }
+
+    func undoFiling(_ id: UUID, event: UUID) throws {
+        let key = ProcessingHistory.key(id)
+        var log = try history(id)
+        guard log.events.first?.id == event, var previous = log.before, let expected = log.after,
+              previous.id == id, expected.id == id, previous.archiveID == archiveID,
+              previous.contentHash == expected.contentHash, expected.trashedAt == nil,
+              try document(id) == expected, try openConflictRecords("document:\(id)").isEmpty else {
+            throw NSError(domain: "StowKit.History", code: 1, userInfo: [NSLocalizedDescriptionKey: "Details have changed. Reopen History to review the latest version."])
+        }
+        previous.modifiedAt = Date()
+        log.before = nil; log.after = nil
+        log.add("Undid automatic filing")
+        do {
+            try writeJSON(log, key)
+            try update(previous)
+        } catch { context.rollback(); throw error }
+    }
+
+    func restoreHistory(_ events: [ProcessingHistory.Event], for id: UUID) throws {
+        var history = ProcessingHistory(events: events)
+        history.add("Restored from backup")
+        try writeJSON(history, ProcessingHistory.key(id))
+    }
+
+    func clearHistory(_ id: UUID) throws {
+        let key = ProcessingHistory.key(id)
+        for row in try context.fetch(FetchDescriptor<Checkpoint>(predicate: #Predicate { $0.key == key })) { context.delete(row) }
+    }
+}

@@ -30,6 +30,11 @@ extension ArchiveRepository {
         job.failedStage = state == .failed ? job.snapshot.state.label : nil
         job.lastError = error
         if state == .complete { try queueAnalysis(id); try queueTextUpload(id) }
+        if state == .complete {
+            try recordStep(id, "Text ready · \(job.completedPages) pages · \(job.ocrPages) OCR")
+        } else if state == .failed {
+            try recordStep(id, "Reading failed")
+        }
         job.state = state.rawValue
         job.updatedAt = Date()
         markSearchChanged(id)
@@ -74,6 +79,7 @@ extension ArchiveRepository {
             try replaceModelReadPages(id, indexes: [])
             job.completedPages = 0; job.pageCount = 0; job.characterCount = 0; job.ocrPages = 0
         }
+        try recordStep(id, restart ? "Requested a fresh reading" : "Retried reading")
         job.state = document.trashedAt == nil ? ProcessingState.queued.rawValue : ProcessingState.paused.rawValue
         job.lastError = nil; job.failedStage = nil; job.updatedAt = Date()
         markSearchChanged(id)

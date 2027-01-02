@@ -2,7 +2,7 @@
 
 Baseline · [2.0 Beta 8 (21)](releases/v2.0.0-beta.8.md)
 
-Next milestone · 2.0 Beta 9
+In development · [2.0 Beta 9 (22)](releases/v2.0.0-beta.9.md)
 
 Scope · A private household archive on a Mac, with iCloud Drive for intake and optional CloudKit sync. Release order reflects priorities. Dates depend on verification.
 
@@ -22,6 +22,14 @@ Drop a document into iCloud Drive from any device. One designated Mac reads, org
 | **2.1** | Spotlight, Shortcuts, Finder actions, Reminders and processing host reliability | Opt-in integrations respect privacy settings. Queued work resumes after restart, sleep and network loss. |
 | **2.2** | Native iPhone and iPad companion | Scan, search, review, share and access selected originals offline. Test private and household permissions on separate devices and accounts. |
 | **2.3** | Ask Your Library, version comparisons and financial reporting | Answers cite documents and pages. Calculations use verified amounts and disclose missing evidence. |
+
+## Beta 9 delivery checklist
+
+1. **Implemented in development** · Snapshot the archive, verify each original and save independent full backups on demand or on a daily or weekly schedule while open.
+2. **Implemented in development** · Preview and restore into a separate local library. Keep sync and intake off there. Reject incomplete or corrupted input and test cancellation.
+3. **Implemented in development** · Check local files, distinguish cloud records, retain a bounded processing history and undo the latest automatic filing when unchanged.
+4. **Storage decision** · Keep independent originals. See the [storage study](STORAGE_ARCHITECTURE.md#beta-9-storage-review).
+5. **Before distribution** · Test a separate Mac, scheduled backups to a removable encrypted drive, interrupted transfers and large cloud libraries. Measure disk use and verify recovery before any cleanup. Exercise signed upgrade and updater behavior.
 
 ## Beta 8 delivery checklist
 

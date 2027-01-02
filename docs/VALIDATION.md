@@ -1,5 +1,15 @@
 # Validation
 
+## StowKit 2.0 Beta 9 development (22)
+
+The full Apple silicon run passed 271 hosted tests in 137.6 seconds. A separate 14-test export and recovery run included one additional scheduler test. Two scheduler instances using the same isolated preferences and folder produced exactly one overdue backup. The backup and restore screens were rendered with fictional data.
+
+Recovery tests covered checksum mismatch, altered manifests, symlinks, missing originals, incomplete folders, cancellation, retry, fresh archive identity, preserved fields and manual protections, searchable page text, Trash, collections, filing rules, saved searches, processing history and local-only opening. Health checks distinguished cloud records from missing and changed files. Undo survived reopening and rejected a newer manual edit.
+
+The earlier OCR fixture triggered the fallback reader on a synthetic bill. A multi-line Core Text fixture passed three repeated checks and the full run, including an invoice-number assertion. Production OCR thresholds are unchanged.
+
+Validation used isolated app identities and temporary local folders. A second Mac, encrypted external drive, forced termination, production iCloud restore scenario, Intel execution, installer and upgrade checks remain outstanding.
+
 ## StowKit 2.0 Beta 8 distribution (21)
 
 A signed production CloudKit verifier used an isolated private zone and two local stores on one Mac. Verified multi-chunk upload, independent hash check, searchable text and custom fields before fetching the original, byte-identical download, return edits, field removal and reindexing. The verifier removed its zone. Separate accounts and physical devices were not tested.

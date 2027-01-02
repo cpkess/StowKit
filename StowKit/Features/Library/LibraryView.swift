@@ -274,7 +274,20 @@ struct LibraryView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if library.isRestoredCopy {
+                HStack {
+                    Label("Restored copy on this Mac", systemImage: "externaldrive")
+                    Text("Sync and intake are off.").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Return to Main Library") { library.backups.switchTo(nil) }.disabled(library.backups.busy)
+                }.padding(10).background(.bar)
+            } else if !library.backups.failure.isEmpty && !library.showBackups {
+                Button("Backup needs attention…") { library.showBackups = true }.padding(6)
+            }
+        }
         .disabled(library.isLoading)
+        .sheet(isPresented: $library.showBackups) { BackupView(library: library) }
         .sheet(isPresented: $library.showProcessingSetup) { ProcessingSetupView(library: library) }
         .confirmationDialog(deletionTitle, isPresented: Binding(get: { !pendingDeletion.isEmpty }, set: { if !$0 { pendingDeletion = [] } }),
                             titleVisibility: .visible) {

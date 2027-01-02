@@ -161,3 +161,18 @@ eviction of the last unverified copy:
 Cloud thumbnails, eviction in shared archives this account does not own, per-collection
 storage rules, and eviction enabled by default. Permanent deletion was built separately on
 2026-09-21 with tombstones; see `docs/ARCHITECTURE.md` and `docs/VALIDATION.md`.
+
+## Beta 9 storage review
+
+Keep the archive original, the processed file and the backup independently recoverable. They have different owners and retention rules. An edit to a processed PDF may change its bytes, a user can move a Finder file, and removing a synced document can affect all Macs.
+
+| Approach | Potential savings | Recovery risk and decision |
+| --- | --- | --- |
+| Use a processed file as the only original | One local copy per document | Finder edits, removals and offline volumes could break the archive. Reject. |
+| Hard link the two files | Shared bytes on one volume | An in-place edit could change both copies. Reject. |
+| Copy-on-write clone on a compatible volume | Share unchanged blocks until either file changes | Evaluate for new processed files after measuring metadata rewrites, cross-volume fallback and iCloud behavior. No migration of existing originals. |
+| Independent full backups | No deduplication between runs | Each completed folder can be restored alone. Retain for the first recovery release. |
+
+For example, a 10 GB archive with three full backups requires about 30 GB on the backup drive, plus text and metadata. A fourth run needs another 10 GB before any older copy is removed. Restoring needs another local copy and room for the database and rebuilt index. Cloud-only originals fetched during backup also consume local space.
+
+Before changing storage, measure allocated bytes on representative volumes before and after filing, metadata writes, reclassification, eviction and re-download. Delete the processed copy, disconnect its volume and restore from a separate drive. Require identical hashes for every archived original and a successful independent restore.
